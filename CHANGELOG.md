@@ -4,13 +4,53 @@ Notable changes to the Centauri Carbon Dashboard are recorded here.
 
 ## Miscellaneous Changes
 
+- Fixed replay footage being deleted by a mid-print camera address change, a CC2 reconnect, a disconnected browser, or a browser using a local camera
+- Fixed new recordings being refused after four finished replays
+- Fixed saving Settings in Both view, remaining time showing 60 minutes, multi-day finish times, repeated CC2 commands being sent out of order, and reconnecting after browser back/forward navigation
+- Blocked cross-site replay requests and stopped serving server source files
 - Fixed Golden Snitch clipping in fullscreen
 - Changed mobile fullscreen so camera fills entire screen
 - Added golden snitch to Harry Potter theme progress bars
 - Changed replay fps from 2 to 6
 - Removed the visible scrollbar from redesigned fullscreen layout
 
-## 0.6.2 (Current)
+## 0.7.0 (Current)
+
+### Fixed
+
+**Replay Recording & Playback**
+- A camera address change during a print deleted the footage. This could also happen when a CC2 switched to its reported video URL.
+- A CC2 partial status update arriving before the first full one could report an idle or unnamed print, ending or replacing the replay.
+- A disconnected browser kept sending its old "printing" state, which could replace a just-finished replay.
+- A second browser using a local camera could keep ending another browser's recording.
+- If the next print had an unusable camera URL, the previous replay was deleted anyway.
+- After four finished replays, new recordings were refused.
+- A full disk or a non-ASCII camera path could break capture without a clear error.
+- A slow camera hostname lookup blocked playback for everyone.
+- Wrongly typed request fields weren't rejected cleanly.
+
+**Security**
+- Other websites could send replay commands, including delete, to your dashboard. Requests must now be JSON.
+- nginx served the Python source, Docker files and tests to your network. These are now blocked.
+
+**Dashboard**
+- Saving Settings in Both view opened a hidden extra printer connection and left the panels on old settings.
+- Settings opened in Both view could overwrite a panel's newer edits.
+- Background reconnects cancelled serial detection or overwrote what you were typing.
+- Corrupt browser storage stopped the page loading.
+- Time remaining could show "1h 60m", distant finish times said "tomorrow", and progress could show "NaN%".
+- Quick repeated CC2 commands, such as toggling the light, were sent in reverse order.
+- Returning with the browser's back button left the dashboard offline.
+- "Resuming" wasn't counted as an active print.
+- Lock settings didn't sync between views, and unplugging a local camera showed no message.
+- Offline mode was missing the CC2 library file.
+
+**Behaviour Changes**
+- After a detected disconnect, recording now stops after about 95 seconds instead of 155.
+- Only the eight most recently used replays are kept, with up to four recording at once.
+- A browser using a local camera no longer shows or updates the replay for a print in progress.
+
+## 0.6.2
 
 ### Added
 

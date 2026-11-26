@@ -5,6 +5,7 @@ class CC2Connection {
     this.status = {};
     this.requests = new Map();
     this.queue = [];
+    this.synced = false;
     this.nextId = 0;
     this.lastRequest = 0;
     const clientId = `1_PC_${crypto.getRandomValues(new Uint32Array(1))[0]}`;
@@ -34,6 +35,7 @@ class CC2Connection {
       if (this.readyState === 3) return;
       let raw;
       try { raw = JSON.parse(payload.toString()); } catch { return; }
+      if (!raw || typeof raw !== 'object') return;
       if (topic === registrationTopic) {
         if (raw.error !== 'ok') return this.fail('CC2 registration rejected. Check the printer connection limit and serial number.');
         if (this.readyState === 1) return;
@@ -56,9 +58,16 @@ class CC2Connection {
       if (result.error_code != null && Number(result.error_code) !== 0) return;
       if (request?.method === 1042 && result.url) this.emit({ Data: { VideoUrl: result.url } });
       if (request?.method === 1002 || push) {
-        if (request?.method === 1002) this.status = {};
+        if (request?.method === 1002) { this.status = {}; this.synced = true; }
         CC2Connection.merge(this.status, result);
-        this.emit({ Status: CC2Connection.normalize(this.status) });
+        const status = CC2Connection.normalize(this.status);
+        // A delta that arrives before the first full report cannot say whether a print is
+        // running; reporting "idle" here would end the replay of a print still in progress.
+        if (!this.synced && (this.status.machine_status?.status == null || this.status.print_status?.filename == null)) {
+          delete status.CurrentStatus;
+          delete status.PrintInfo;
+        }
+        this.emit({ Status: status });
       }
     });
   }
@@ -131,9 +140,12 @@ class CC2Connection {
   enqueue(method, params, id) {
     if (method === 1002 && this.queue.some(item => item.method === 1002)) return;
     const item = { method, params, id };
-    // User actions take priority over background reads; requests are never replayed after disconnect.
-    if ([1021, 1022, 1023, 1028, 1029, 1030].includes(method)) this.queue.unshift(item);
-    else this.queue.push(item);
+    // User actions take priority over background reads but keep the order they were made in;
+    // requests are never replayed after disconnect.
+    const isAction = entry => [1021, 1022, 1023, 1028, 1029, 1030].includes(entry.method);
+    const background = isAction(item) ? this.queue.findIndex(entry => !isAction(entry)) : -1;
+    if (background < 0) this.queue.push(item);
+    else this.queue.splice(background, 0, item);
     this.flush();
   }
   flush() {
@@ -148,7 +160,11 @@ class CC2Connection {
     this.publish(this.requestTopic, { id, method: request.method, params: request.params });
     this.flush();
   }
-  fail(message) { this.onerror?.({ message }); this.close(); }
+  fail(message) {
+    if (this.readyState === 3) return;
+    this.onerror?.({ message });
+    this.close();
+  }
   close() {
     if (this.readyState === 3) return;
     this.readyState = 3;

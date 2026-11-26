@@ -1,8 +1,15 @@
 const $ = id => document.getElementById(id);
-const saved = JSON.parse(localStorage.getItem('dashboard') || '{}');
+// Damaged or unavailable browser storage must not stop the dashboard from loading.
+function readStoredSettings() {
+  try {
+    const value = JSON.parse(localStorage.getItem('dashboard') || '{}');
+    return value && typeof value === 'object' ? value : {};
+  } catch { return {}; }
+}
+const saved = readStoredSettings();
 const connectionFields = ['printerIp', 'serialNumber', 'cameraUrl', 'accessCode', 'cameraDual'];
 saved.printerModel = saved.printerModel === 'cc2' ? 'cc2' : 'cc1';
-saved.profiles ||= {};
+if (!saved.profiles || typeof saved.profiles !== 'object') saved.profiles = {};
 // Recent versions saved edits only at the top level; preserve those edits on migration.
 saved.profiles[saved.printerModel] = Object.fromEntries(connectionFields.map(key =>
   [key, saved[key] ?? saved.profiles[saved.printerModel]?.[key] ?? '']));
@@ -15,7 +22,7 @@ Object.assign(saved, Object.fromEntries(connectionFields.map(key =>
 let bothView = false;
 function persistSettings(setting) {
   // Each view owns one profile. Merge writes so another live view's edits survive.
-  const latest = JSON.parse(localStorage.getItem('dashboard') || '{}');
+  const latest = readStoredSettings();
   saved.profiles = {
     ...saved.profiles, ...latest.profiles,
     [saved.printerModel]: saved.profiles[saved.printerModel]
@@ -25,7 +32,8 @@ function persistSettings(setting) {
     for (const key of connectionFields) next[key] = saved[key];
   }
   if (setting) next[setting] = saved[setting];
-  localStorage.setItem('dashboard', JSON.stringify(next));
+  try { localStorage.setItem('dashboard', JSON.stringify(next)); }
+  catch { /* Keep working with in-memory settings when storage is full or disabled. */ }
 }
 function closeBothView(preserveReplay = false) {
   if (!bothView) return;
@@ -33,7 +41,7 @@ function closeBothView(preserveReplay = false) {
     try { frame.contentWindow?.stopConnection(preserveReplay); } catch { /* File origins may be isolated. */ }
     frame.remove();
   }
-  Object.assign(saved, JSON.parse(localStorage.getItem('dashboard') || '{}'));
+  Object.assign(saved, readStoredSettings());
   bothView = false;
   $('bothPrinters').hidden = true;
   document.querySelector('.shell').classList.remove('both-view');
@@ -221,14 +229,18 @@ const show = (id, value) => $(id).textContent = value ?? '—';
 const degrees = value => value != null && Number.isFinite(Number(value)) ? `${Math.round(Number(value))}°` : '—';
 const duration = value => {
   if (!Number.isFinite(value) || value <= 0) return '—';
-  const hours = Math.floor(value / 3600), minutes = Math.ceil((value % 3600) / 60);
+  // Round up once, so the minutes can never read 60.
+  const total = Math.ceil(value / 60), hours = Math.floor(total / 60), minutes = total % 60;
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
 };
 const finishTime = secondsLeft => {
   if (!Number.isFinite(secondsLeft) || secondsLeft <= 0) return '—';
   const now = new Date(), finish = new Date(Date.now() + secondsLeft * 1000);
   const time = finish.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
-  return finish.toDateString() === now.toDateString() ? time : `tomorrow ${time}`;
+  if (finish.toDateString() === now.toDateString()) return time;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (finish.toDateString() === tomorrow.toDateString()) return `tomorrow ${time}`;
+  return `${finish.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} ${time}`;
 };
 function setConnection(message, connected = false) {
   resetPrintControls(connected);
@@ -347,6 +359,11 @@ async function startLocalCamera(url) {
     const stream = await mediaDevices().getUserMedia({ video: deviceId ? { deviceId: { exact: deviceId } } : true, audio: false });
     if (token !== localCameraToken) { stream.getTracks().forEach(track => track.stop()); return; }
     localStream = stream;
+    stream.getTracks().forEach(track => {
+      track.onended = () => {
+        if (token === localCameraToken) showCameraError('Local camera disconnected. Reconnect it, then save Settings to restart it.', dual);
+      };
+    });
     const video = $('cameraLocal');
     video.srcObject = stream; video.hidden = false; $('cameraEmpty').hidden = true;
     video.play?.().catch(() => {});
@@ -404,12 +421,15 @@ function updateStatus(raw) {
   const machineCode = Number(Array.isArray(s.CurrentStatus) ? s.CurrentStatus[0] : s.CurrentStatus);
   const printCode = info.Status == null ? null : Number(info.Status);
   // Only actual print reports drive recording; connection resets are not job endings.
+  const printInProgress = ![0, 8, 9].includes(printCode) && (machineCode === 1 || [1, 2, 3, 4, 5, 6, 7, 10, 12].includes(printCode));
   if (info.Status != null && typeof window !== 'undefined' && window.printReplay) {
     // Replay is recorded server-side from an HTTP stream, so it can't capture a local camera.
-    const recording = !isLocalCamera(saved.cameraUrl) && ![0, 8, 9].includes(printCode) && (machineCode === 1 || [1, 2, 3, 4, 5, 6, 7, 10, 12].includes(printCode));
-    window.printReplay.update(recording, $('camera').src || normalizeUrl(saved.cameraUrl || `${saved.printerIp}:${saved.printerModel === 'cc2' ? '8080/?action=stream' : '3031/video'}`), info.Filename || '', saved.printerModel, saved.printerIp);
+    // Stay silent during a print: reporting "not recording" would end the replay that
+    // another browser is capturing for this printer.
+    if (!(printInProgress && isLocalCamera(saved.cameraUrl))) {
+      window.printReplay.update(printInProgress, $('camera').src || normalizeUrl(saved.cameraUrl || defaultPrinterCameraUrl()), info.Filename || '', saved.printerModel, saved.printerIp);
+    }
   }
-  const printInProgress = ![0, 8, 9].includes(printCode) && (machineCode === 1 || [1, 2, 3, 4, 5, 6, 7, 10].includes(printCode));
   const hasActiveJob = Boolean(info.Filename) && printInProgress;
   if (s.PrintInfo || 'CurrentStatus' in s) {
     printStatus = printCode;
@@ -428,7 +448,7 @@ function updateStatus(raw) {
     }
   }
   const reportedProgress = info.Progress == null ? NaN : Number(info.Progress);
-  const percent = hasActiveJob && Number.isFinite(reportedProgress) ? Math.max(0, Math.min(100, Math.round(reportedProgress))) : hasActiveJob && total > 0 ? Math.min(100, Math.round(current / total * 100)) : null;
+  const percent = hasActiveJob && Number.isFinite(reportedProgress) ? Math.max(0, Math.min(100, Math.round(reportedProgress))) : hasActiveJob && total > 0 && Number.isFinite(current) ? Math.max(0, Math.min(100, Math.round(current / total * 100))) : null;
   show('machineStatus', hasActiveJob ? ({ 5: 'Pausing', 6: 'Paused', 7: 'Stopping', 12: 'Resuming' }[printCode] || states[machineCode] || 'Printing') : 'Waiting for a print');
   show('filename', hasActiveJob ? info.Filename : 'Waiting for a print…'); show('progress', percent === null ? '—' : `${percent}%`); $('progressFill').style.width = `${percent || 0}%`;
   const remaining = info.RemainingSeconds == null ? total - current : Number(info.RemainingSeconds);
@@ -532,7 +552,8 @@ function stopConnection(preserveReplay = false) {
 }
 function connect() {
   clearTimeout(reconnectTimer);
-  cancelSerialProbe();
+  // A background reconnect must not cancel the lookup running in an open Settings form.
+  if (!$('settingsDialog').open) cancelSerialProbe(true);
   const cc2 = saved.printerModel === 'cc2';
   // CC2 needs its serial number up front because it forms part of the MQTT topic it
   // publishes to. CC1 can start with none and ask the printer for it.
@@ -544,6 +565,7 @@ function connect() {
   let active;
   let connectionError = '';
   $('camera').removeAttribute('src'); $('camera').hidden = true; stopLocalCamera(); $('cameraEmpty').hidden = false;
+  $('cameraOfflineMessage').textContent = 'Connect your printer to start the live camera feed.';
   updateStatus({ Status: { CurrentStatus: 0 } });
   updateLightState(false);
   try { active = socket = cc2 ? new CC2Connection(saved) : new WebSocket(`ws://${saved.printerIp}:3030/websocket`); } catch { return setConnection('Invalid connection settings or missing protocol library.'); }
@@ -558,7 +580,10 @@ function connect() {
         if (version !== connectionVersion) return;
         setDiscoveryPending(false); settingsPendingClose = false;
         stopConnection();
-        openSettings(discoveryNotice());
+        if (!$('settingsDialog').open) return openSettings(discoveryNotice());
+        // Don't overwrite whatever is being typed into an open form.
+        $('settingsNotice').hidden = false;
+        $('settingsNotice').textContent = discoveryNotice();
       }, SERIAL_DISCOVERY_TIMEOUT);
       discoverViaServer(saved.printerIp, serialNumber => {
         if (version === connectionVersion && active.readyState === WebSocket.OPEN) {
@@ -594,6 +619,8 @@ function connect() {
     if (version !== connectionVersion) return;
     clearTimeout(discoveryTimer);
     clearInterval(heartbeatTimer); heartbeatTimer = undefined; socket = undefined;
+    // The last print report is now stale; stop repeating it to the replay service.
+    if (typeof window !== 'undefined') window.printReplay?.suspend?.();
     const wait = retryDelay; retryDelay = Math.min(retryDelay * 2, 30000);
     setConnection(`${connectionError || 'Connection lost.'} Retrying in ${Math.ceil(wait / 1000)} seconds…`);
     if (discovering && $('settingsDialog').open) { $('settingsNotice').hidden = false; $('settingsNotice').textContent = `Could not reach ${saved.printerIp}. Check the address and that the printer is powered on.`; }
@@ -630,7 +657,18 @@ function updateModelSettings() {
   if (cc2) cancelSerialProbe(true);
   else if ($('settingsDialog').open && !$('serialNumber').value.trim()) scheduleSerialProbe();
 }
+// Other views (Both view panels, other tabs) share these toggles through storage.
+addEventListener('storage', () => {
+  const latest = readStoredSettings();
+  for (const setting of ['lockTemperaturesDuringPrint', 'lockFansDuringPrint']) {
+    saved[setting] = latest[setting] === true;
+    $(setting).checked = saved[setting];
+  }
+  updateDeviceControls();
+});
 function openSettings(notice = '') {
+  // In Both view each panel saves its own edits, so reload them before editing here.
+  if (bothView) Object.assign(saved, readStoredSettings());
   settingsDrafts = JSON.parse(JSON.stringify(saved.profiles));
   editingModel = saved.printerModel;
   for (const key of connectionFields) $(key).value = saved[key] || '';
@@ -711,6 +749,9 @@ $('settingsForm').addEventListener('invalid', event => {
 }, true);
 $('settingsForm').onsubmit = e => {
   e.preventDefault();
+  // Panels hold the old settings; close them before saving and reopen them afterwards.
+  const restoreBothView = bothView;
+  closeBothView();
   saved.printerModel = embedded ? embeddedModel : $('printerModel').value; saved.accessCode = $('accessCode').value.trim(); saved.printerIp = $('printerIp').value.trim(); saved.serialNumber = $('serialNumber').value.trim(); saved.cameraUrl = $('cameraUrl').value.trim();
   saved.cameraDual = isLocalCamera(saved.cameraUrl) && $('cameraDual').value === '1' ? '1' : '';
   saveActiveProfile();
@@ -720,7 +761,10 @@ $('settingsForm').onsubmit = e => {
   const detecting = saved.printerModel !== 'cc2' && !saved.serialNumber;
   settingsPendingClose = detecting; setDiscoveryPending(detecting);
   if (!detecting) $('settingsDialog').close();
-  stopConnection(); connect();
+  cancelSerialProbe();
+  stopConnection();
+  if (restoreBothView && !detecting) showBothPrinters();
+  if (!bothView) connect();
 };
 $('camera').onerror = () => {
   $('camera').hidden = true;
@@ -734,7 +778,14 @@ $('camera').onload = () => {
   $('camera').hidden = false;
   $('cameraEmpty').hidden = true;
 };
-addEventListener('pagehide', () => { stopConnection(true); closeBothView(true); });
+let bothViewBeforeHide = false;
+addEventListener('pagehide', () => { bothViewBeforeHide = bothView; stopConnection(true); closeBothView(true); });
+// Pages restored from the back/forward cache do not rerun scripts, so reconnect here.
+addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  if (bothViewBeforeHide) showBothPrinters();
+  if (!bothView) connect();
+});
 if (embedded) {
   document.body.classList.add('embedded-dashboard');
   document.querySelector('h1').textContent = embeddedModel === 'cc1' ? 'Centauri Carbon · CC1' : 'Centauri Carbon 2 · CC2';

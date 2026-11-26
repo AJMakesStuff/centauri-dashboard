@@ -732,3 +732,53 @@ test('camera errors preserve themed offline screens and a recovered feed hides t
   assert.equal(t.element('camera').hidden, false);
   assert.equal(placeholder.hidden, true);
 });
+
+test('remaining time never shows sixty minutes and distant finishes are dated', () => {
+  const t = setup();
+  assert.equal(t.run('duration(3599)'), '1h 0m');
+  assert.equal(t.run('duration(7199)'), '2h 0m');
+  assert.doesNotMatch(t.run('finishTime(4 * 86400)'), /tomorrow/);
+});
+
+test('damaged stored settings fall back to the settings form', () => {
+  const t = setup({}, true, undefined, '', new Map([['dashboard', '{broken']]));
+  assert.equal(t.element('settingsDialog').open, true);
+});
+
+test('CC2 delta before the first full report does not report an idle or unnamed print', () => {
+  const t = setup(cc2); t.register();
+  t.run('globalThis.window = { printReplay: { update() { globalThis.replayCalls = (globalThis.replayCalls || 0) + 1; } } }');
+  t.receive({ method: 6000, result: { extruder: { temperature: 200 } } });
+  t.receive({ method: 6000, result: { machine_status: { status: 2 } } });
+  assert.equal(t.run('globalThis.replayCalls'), undefined);
+  assert.equal(t.element('nozzle').textContent, '200°');
+  t.receive({ method: 6000, result: status });
+  assert.equal(t.run('replayCalls'), 1);
+});
+
+test('CC2 queued commands keep their order ahead of background reads', () => {
+  const t = setup(cc2); t.register();
+  t.run("socket.enqueue(1001, {}); socket.enqueue(1029, { power: 1 }, 'a'); socket.enqueue(1029, { power: 0 }, 'b')");
+  for (let i = 0; i < 4; i++) t.tick();
+  assert.deepEqual(t.clients[0].sent.filter(item => item.data.method === 1029).map(item => item.data.params.power), [1, 0]);
+});
+
+test('saving Settings in Both view reopens the panels without a hidden parent connection', () => {
+  const t = setup({ ...cc2, viewMode: 'both', profiles: { cc1: { printerIp: '192.168.1.2', serialNumber: 'board' } } });
+  t.element('settingsButton').onclick();
+  t.element('settingsForm').onsubmit({ preventDefault() { } });
+  assert.equal(t.clients.length + t.sockets.length, 0);
+  assert.equal(t.element('bothPrinters').children.length, 2);
+  assert.equal(t.stored().viewMode, 'both');
+});
+
+test('a local camera leaves an active replay alone and a lost printer suspends syncing', () => {
+  const t = setup({ printerIp: '192.168.1.2', serialNumber: 'board', cameraUrl: 'local:' });
+  t.run('globalThis.window = { printReplay: { update(active) { (globalThis.calls ||= []).push(active); }, suspend() { globalThis.suspended = true; } } }');
+  t.run("updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:13,Filename:'a'}}})");
+  assert.equal(t.run('globalThis.calls'), undefined);
+  t.run("updateStatus({Status:{CurrentStatus:0,PrintInfo:{Status:9}}})");
+  assert.equal(t.run('calls.join()'), 'false');
+  t.sockets[0].onclose();
+  assert.equal(t.run('suspended'), true);
+});

@@ -29,9 +29,16 @@ def discover(address):
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Drop clients that stall mid-request instead of holding a thread forever.
+    timeout = 15
+
     def do_POST(self):
         if self.path != '/api/replay':
             self.send_error(404)
+            return
+        # Requiring JSON forces a CORS preflight, so other websites cannot post commands.
+        if self.headers.get_content_type() != 'application/json':
+            self.send_error(415)
             return
         try:
             size = int(self.headers.get('Content-Length', '0'))
@@ -49,7 +56,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid printer identity')
             payload = replay.update(data['id'], data.get('url', ''), data['active'], data.get('job', ''), data.get('delete', False), printer)
             self.reply(json.dumps(payload).encode(), 'application/json')
-        except (ValueError, OSError, TypeError) as error:
+        except (ValueError, OSError, TypeError, RecursionError) as error:
             self.reply(json.dumps({'error': str(error)}).encode(), 'application/json', 400)
 
     def reply(self, body, content_type, status=200):
@@ -76,7 +83,7 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         body = recording.frame(index)
                 self.reply(body, 'application/json' if url.path.endswith('/time') else 'image/jpeg')
-            except (KeyError, IndexError, ValueError):
+            except (KeyError, IndexError, ValueError, OSError):
                 self.send_error(404)
             return
         if url.path != '/api/discover':

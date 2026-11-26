@@ -121,3 +121,54 @@ class ReplayTests(unittest.TestCase):
         two = replay.update('browser', 'http://printer/video', True, 'part', printer='cc2:192.168.1.3')
         self.assertNotEqual(one['id'], two['id'])
         self.assertEqual(len(replay.sessions), 2)
+
+    @patch('replay.Recording.capture')
+    @patch('replay.camera_target', side_effect=lambda url: ('192.168.1.2', 80, url))
+    def test_camera_address_change_mid_print_keeps_footage(self, target, capture):
+        replay.update('tab', 'http://printer/video', True, 'part')
+        recording = replay.sessions['tab']
+        recording.append(b'kept', recording.started)
+        old_stop = recording.capture_stop
+        result = replay.update('tab', 'http://printer/other', True, 'part')
+        self.assertIs(replay.sessions['tab'], recording)
+        self.assertEqual(result['frames'], 1)
+        self.assertTrue(old_stop.is_set())
+        self.assertTrue(recording.capturing())
+        self.assertEqual(recording.target[2], 'http://printer/other')
+
+    @patch('replay.Recording.capture')
+    @patch('replay.camera_target', return_value=('192.168.1.2', 80, '/video'))
+    def test_finished_replays_do_not_block_new_recordings_and_are_bounded(self, target, capture):
+        for index in range(replay.MAX_SESSIONS + 2):
+            replay.update(str(index), 'http://printer/video', True, 'part')
+            replay.update(str(index), '', False)
+        self.assertEqual(len(replay.sessions), replay.MAX_SESSIONS)
+        self.assertNotIn('0', replay.sessions)
+
+    @patch('replay.Recording.capture')
+    @patch('replay.camera_target', return_value=('192.168.1.2', 80, '/video'))
+    def test_simultaneous_captures_are_limited(self, target, capture):
+        for index in range(replay.MAX_CAPTURES):
+            replay.update(str(index), 'http://printer/video', True, 'part')
+        with self.assertRaises(ValueError):
+            replay.update('extra', 'http://printer/video', True, 'part')
+
+    @patch('replay.Recording.capture')
+    @patch('replay.camera_target', return_value=('192.168.1.2', 80, '/video'))
+    def test_unusable_camera_for_next_print_keeps_previous_replay(self, target, capture):
+        replay.update('tab', 'http://printer/video', True, 'part')
+        previous = replay.sessions['tab']
+        replay.update('tab', '', False)
+        target.side_effect = ValueError('bad camera')
+        with self.assertRaises(ValueError):
+            replay.update('tab', 'https://printer/video', True, 'next')
+        self.assertIs(replay.sessions['tab'], previous)
+        self.assertFalse(previous.closed)
+
+    def test_invalid_field_types_and_non_ascii_paths(self):
+        with self.assertRaises(ValueError):
+            replay.update('tab', 5, True, 'part')
+        with self.assertRaises(ValueError):
+            replay.update('tab', '', False, job={})
+        with patch('replay.socket.gethostbyname', return_value='192.168.1.2'):
+            self.assertEqual(replay.camera_target('http://camera/caf\u00e9 a%20b')[2], '/caf%C3%A9%20a%20b')

@@ -6,10 +6,12 @@ import socket
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 MAX_BYTES = 2 * 1024**3
 REPLAY_FPS = 6
+MAX_CAPTURES = 4
+MAX_SESSIONS = 8
 sessions = {}
 lock = threading.RLock()
 
@@ -22,12 +24,16 @@ def camera_target(url):
     ip = ipaddress.ip_address(address)
     if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         raise ValueError('Replay requires a private LAN camera address')
-    return address, parsed.port or 80, (parsed.path or '/') + ('?' + parsed.query if parsed.query else '')
+    path = (parsed.path or '/') + ('?' + parsed.query if parsed.query else '')
+    # http.client only sends ASCII request lines; keep existing escapes and encode the rest.
+    return address, parsed.port or 80, quote(path, safe="!#$%&'()*+,/:;=?@[]")
 
 
 class Recording:
     def __init__(self, target):
-        self.file = tempfile.TemporaryFile(prefix='print-replay-')
+        # Unbuffered, so a full disk is reported by the write that hits it.
+        self.file = tempfile.TemporaryFile(prefix='print-replay-', buffering=0)
+        self.full = False
         self.frames = []
         self.size = 0
         self.updated = time.monotonic()
@@ -51,13 +57,31 @@ class Recording:
             if self.closed:
                 return False
             if self.size + len(frame) > MAX_BYTES:
+                self.full = True
                 self.error = 'Local replay storage limit reached (2 GiB). Earlier footage remains available.'
                 return False
-            self.file.seek(self.size)
-            self.file.write(frame)
+            try:
+                self.file.seek(self.size)
+                remaining = memoryview(frame)
+                while remaining:
+                    written = self.file.write(remaining)
+                    if not written:
+                        raise OSError('No space left for replay')
+                    remaining = remaining[written:]
+            except OSError:
+                self.full = True
+                self.error = 'Local replay storage is full. Earlier footage remains available.'
+                return False
             self.frames.append((self.size, len(frame), now - self.started))
             self.size += len(frame)
             return True
+
+    def capturing(self):
+        return not (self.closed or self.full or self.capture_stop.is_set())
+
+    def start_capture(self):
+        self.capture_stop = threading.Event()
+        threading.Thread(target=self.capture, args=(self.capture_stop,), daemon=True).start()
 
     def frame(self, index):
         with self.guard:
@@ -95,7 +119,7 @@ class Recording:
                             last = now
                     if len(buffer) > 8 * 1024**2:
                         raise OSError('Camera did not provide valid MJPEG frames')
-            except (OSError, http.client.HTTPException):
+            except (OSError, ValueError, http.client.HTTPException):
                 with self.guard:
                     if capture_stop.is_set():
                         return
@@ -108,9 +132,32 @@ class Recording:
                 time.sleep(0.1)
 
 
+def make_room(token):
+    """Enforce capture and retention limits before a new recording is added."""
+    others = [(key, item) for key, item in sessions.items() if key != token]
+    if sum(item.capturing() for _, item in others) >= MAX_CAPTURES:
+        raise ValueError('Too many local replay sessions')
+    if len(others) >= MAX_SESSIONS:
+        idle = [pair for pair in others if not pair[1].capturing()]
+        oldest = min(idle, key=lambda pair: pair[1].updated)[0]
+        sessions.pop(oldest).close()
+
+
 def update(token, url, active, job='', delete=False, printer=''):
+    if not isinstance(url, str) or len(url) > 2048:
+        raise ValueError('Invalid camera URL')
+    if not isinstance(job, str) or len(job) > 1024:
+        raise ValueError('Invalid job name')
     if printer:
         token = hashlib.sha256(printer.encode()).hexdigest()[:32]
+    target = None
+    if active and not delete:
+        with lock:
+            current = sessions.get(token)
+            changed = current is None or current.completed or current.url != url or current.job != job
+        # DNS can be slow, so resolve without blocking playback and other printers.
+        if changed:
+            target = camera_target(url)
     with lock:
         recording = sessions.get(token)
         if delete:
@@ -118,17 +165,26 @@ def update(token, url, active, job='', delete=False, printer=''):
             if recording:
                 recording.close()
             return {'id': token, 'frames': 0, 'recording': False}
-        if active and recording is not None and (recording.completed or recording.url != url or recording.job != job):
-            sessions.pop(token).close()
-            recording = None
-        if recording is None and active:
-            if sum(not item.closed for item in sessions.values()) >= 4:
-                raise ValueError('Too many local replay sessions')
-            recording = Recording(camera_target(url))
+        if active and (recording is None or recording.completed or recording.job != job):
+            target = target or camera_target(url)
+            make_room(token)
+            if recording:
+                sessions.pop(token).close()
+            recording = Recording(target)
             recording.url = url
             recording.job = job
             sessions[token] = recording
-            threading.Thread(target=recording.capture, args=(recording.capture_stop,), daemon=True).start()
+            recording.start_capture()
+        elif active and recording.url != url:
+            # Same print through a different camera address: keep the footage.
+            target = target or camera_target(url)
+            recording.url = url
+            if target != recording.target:
+                with recording.guard:
+                    recording.capture_stop.set()
+                    recording.target = target
+                    if not recording.full:
+                        recording.start_capture()
         if recording is None:
             return {'id': token, 'frames': 0, 'recording': False}
         recording.updated = time.monotonic()
@@ -136,10 +192,10 @@ def update(token, url, active, job='', delete=False, printer=''):
             if not active:
                 recording.completed = True
                 recording.capture_stop.set()
-                recording.error = ''
-            elif recording.capture_stop.is_set() and not recording.closed:
-                recording.capture_stop = threading.Event()
-                threading.Thread(target=recording.capture, args=(recording.capture_stop,), daemon=True).start()
+                if not recording.full:
+                    recording.error = ''
+            elif recording.capture_stop.is_set() and not (recording.closed or recording.full):
+                recording.start_capture()
             return {'id': token, 'frames': len(recording.frames), 'seconds': recording.frames[-1][2] if recording.frames else 0,
                     'error': recording.error, 'recording': active and not recording.closed}
 

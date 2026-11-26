@@ -111,3 +111,14 @@ test('different browser storage sends the same server printer identity', () => {
   assert.equal(local.requests[0].printer, 'cc1:192.168.1.2');
   assert.equal(remote.requests[0].printer, local.requests[0].printer);
 });
+
+test('a camera change for the same print keeps the open replay', async () => {
+  const t = view(new Map());
+  t.update(true, 'http://printer/video', 'part', 'cc1', '192.168.1.2');
+  await new Promise(setImmediate);
+  t.elements.get('fullscreenReplayButton').onclick();
+  t.update(true, 'http://printer/other', 'part', 'cc1', '192.168.1.2');
+  await new Promise(setImmediate);
+  assert.equal(t.elements.get('replayImage').hidden, false);
+  assert.equal(t.requests.at(-1).url, 'http://printer/other');
+});

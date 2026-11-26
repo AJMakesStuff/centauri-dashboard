@@ -1,7 +1,8 @@
 /* Keep the recording identity across reloads and retain footage until explicitly replaced. */
 (() => {
   const REPLAY_FPS = 6;
-  const settings = JSON.parse(localStorage.getItem('dashboard') || '{}');
+  let settings = {};
+  try { settings = JSON.parse(localStorage.getItem('dashboard') || '{}') || {}; } catch { /* Use defaults. */ }
   const model = new URLSearchParams(location.search).get('printer') || settings.printerModel || 'cc1';
   function tokenFor(printerModel) {
     const storageKey = `printReplay:${printerModel}`;
@@ -110,7 +111,8 @@
     const deleting = deletePending;
     try {
       const response = await fetch('/api/replay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: token, printer, url, active, job, delete: deleting }), signal: AbortSignal.timeout(15000) });
-      const data = await response.json();
+      // Proxy errors arrive as HTML, so report them as unavailable rather than a parse error.
+      const data = await response.json().catch(() => { throw new Error(`Replay service error (${response.status}).`); });
       if (version !== revision) return;
       if (!response.ok) throw new Error(data.error || 'Replay unavailable');
       if (data.id) token = data.id;
@@ -136,15 +138,17 @@
   }
   window.printReplay = {
     detach() { ++revision; ++timeRequest; lastStatus = 0; hasStatus = false; active = false; closeFullscreenReplay(); fullscreenButton.hidden = fullscreenButton.disabled = true; panel.hidden = true; recordingIndicator.hidden = true; },
+    suspend() { lastStatus = 0; hasStatus = false; recordingIndicator.hidden = true; },
     update(isActive, cameraUrl, jobName = '', printerModel = selectedModel, printerAddress = '') {
       const modelChanged = printerModel !== selectedModel;
       if (modelChanged) { token = tokenFor(printerModel); selectedModel = printerModel; deletePending = false; }
       lastStatus = Date.now();
       const printerKey = `${printerModel}:${(printerAddress || cameraUrl).trim().toLowerCase()}`;
-      const changed = modelChanged || printer !== printerKey || (isActive && (url !== cameraUrl || job !== jobName));
+      const replaced = modelChanged || printer !== printerKey || (isActive && job !== jobName);
+      const changed = replaced || (isActive && url !== cameraUrl);
       printer = printerKey;
       const starting = isActive && !active;
-      if (starting || changed) deletePending = false;
+      if (starting || replaced) deletePending = false;
       url = cameraUrl; job = jobName;
       if (hasStatus && active === isActive && !changed) return;
       hasStatus = true;
@@ -152,7 +156,7 @@
       if (active) deleteButton.hidden = true;
       panel.hidden = !active && !frames;
       recordingIndicator.hidden = true;
-      if (starting || changed) { closeFullscreenReplay(); fullscreenButton.hidden = fullscreenButton.disabled = true; image.hidden = slider.hidden = live.hidden = timeDisplay.hidden = true; stop(); image.removeAttribute('src'); frames = 0; slider.value = 0; slider.disabled = play.disabled = true; }
+      if (starting || replaced) { closeFullscreenReplay(); fullscreenButton.hidden = fullscreenButton.disabled = true; image.hidden = slider.hidden = live.hidden = timeDisplay.hidden = true; stop(); image.removeAttribute('src'); frames = 0; slider.value = 0; slider.disabled = play.disabled = true; }
       sync();
     }
   };
