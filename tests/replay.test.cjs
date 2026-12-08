@@ -26,7 +26,7 @@ function view(store, search = '') {
     AbortSignal, fetch: async (_, options) => { const body = options.body ? JSON.parse(options.body) : {}; requests.push(body); return { ok: true, json: async () => ({ frames: body.delete ? 0 : 4, seconds: 2, recording: body.active && !body.delete }) }; }
   });
   vm.runInContext(source, context);
-  return { update: (...args) => context.window.printReplay.update(...args), requests, events, elements };
+  return { update: (...args) => context.window.printReplay.update(...args), requests, events, elements, suspend: () => context.window.printReplay.suspend() };
 }
 test('reload reuses recording identity and does not delete footage on pagehide', () => {
   const storage = new Map();
@@ -121,4 +121,15 @@ test('a camera change for the same print keeps the open replay', async () => {
   await new Promise(setImmediate);
   assert.equal(t.elements.get('replayImage').hidden, false);
   assert.equal(t.requests.at(-1).url, 'http://printer/other');
+});
+
+test('a deletion queued behind a running sync is still sent after the printer disconnects', async () => {
+  const t = view(new Map());
+  t.update(true, 'http://printer/video', 'part');
+  await new Promise(setImmediate);
+  t.update(false, 'http://printer/video', '');
+  t.elements.get('replayDelete').onclick();
+  t.suspend();
+  await new Promise(setImmediate);
+  assert.equal(t.requests.at(-1).delete, true);
 });

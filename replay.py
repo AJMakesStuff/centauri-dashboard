@@ -132,10 +132,14 @@ class Recording:
                 time.sleep(0.1)
 
 
+def capture_slot_free(token):
+    return sum(item.capturing() for key, item in sessions.items() if key != token) < MAX_CAPTURES
+
+
 def make_room(token):
     """Enforce capture and retention limits before a new recording is added."""
     others = [(key, item) for key, item in sessions.items() if key != token]
-    if sum(item.capturing() for _, item in others) >= MAX_CAPTURES:
+    if not capture_slot_free(token):
         raise ValueError('Too many local replay sessions')
     if len(others) >= MAX_SESSIONS:
         idle = [pair for pair in others if not pair[1].capturing()]
@@ -181,10 +185,9 @@ def update(token, url, active, job='', delete=False, printer=''):
             recording.url = url
             if target != recording.target:
                 with recording.guard:
+                    # Stop the old stream; capture restarts below if a slot is free.
                     recording.capture_stop.set()
                     recording.target = target
-                    if not recording.full:
-                        recording.start_capture()
         if recording is None:
             return {'id': token, 'frames': 0, 'recording': False}
         recording.updated = time.monotonic()
@@ -195,7 +198,11 @@ def update(token, url, active, job='', delete=False, printer=''):
                 if not recording.full:
                     recording.error = ''
             elif recording.capture_stop.is_set() and not (recording.closed or recording.full):
-                recording.start_capture()
+                # Resuming an expired capture must respect the same limit as starting one.
+                if capture_slot_free(token):
+                    recording.start_capture()
+                else:
+                    recording.error = 'Too many local replay sessions are recording.'
             return {'id': token, 'frames': len(recording.frames), 'seconds': recording.frames[-1][2] if recording.frames else 0,
                     'error': recording.error, 'recording': active and not recording.closed}
 

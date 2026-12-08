@@ -172,3 +172,18 @@ class ReplayTests(unittest.TestCase):
             replay.update('tab', '', False, job={})
         with patch('replay.socket.gethostbyname', return_value='192.168.1.2'):
             self.assertEqual(replay.camera_target('http://camera/caf\u00e9 a%20b')[2], '/caf%C3%A9%20a%20b')
+
+    @patch('replay.Recording.capture')
+    @patch('replay.camera_target', return_value=('192.168.1.2', 80, '/video'))
+    def test_resuming_an_expired_capture_respects_the_limit(self, target, capture):
+        replay.update('paused', 'http://printer/video', True, 'part')
+        paused = replay.sessions['paused']
+        paused.capture_stop.set()
+        for index in range(replay.MAX_CAPTURES):
+            replay.update(str(index), 'http://printer/video', True, 'part')
+        result = replay.update('paused', 'http://printer/video', True, 'part')
+        self.assertFalse(paused.capturing())
+        self.assertIn('Too many', result['error'])
+        replay.update('0', '', False)
+        replay.update('paused', 'http://printer/video', True, 'part')
+        self.assertTrue(paused.capturing())

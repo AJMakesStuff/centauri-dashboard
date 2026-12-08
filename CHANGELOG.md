@@ -14,7 +14,17 @@ Notable changes to the Centauri Carbon Dashboard are recorded here.
 - Changed replay fps from 2 to 6
 - Removed the visible scrollbar from redesigned fullscreen layout
 
-## 0.7.0 (Current)
+## 0.8.0 (Current)
+
+### Fixed
+
+- Fixed typed temperature and fan targets being overwritten during a print before they could be sent
+- Fixed CC1 serial detection closing a reopened Settings form or filling its ID into the CC2 fields
+- Fixed a replay deletion being dropped if the printer disconnected while it was queued
+- Fixed resumed recordings exceeding the four-at-once limit
+- Fixed discovery ignoring a printer ID sent alongside an empty `Data` field
+
+## 0.7.0
 
 ### Fixed
 

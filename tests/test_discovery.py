@@ -26,6 +26,13 @@ class DiscoveryTests(unittest.TestCase):
             discover('printer.local')
         self.assertEqual(probe.send.call_count, 3)
 
+    @patch('discovery.socket.gethostbyname', return_value='192.168.1.2')
+    @patch('discovery.socket.socket')
+    def test_reads_top_level_id_beside_empty_data(self, factory, resolve):
+        probe = factory.return_value.__enter__.return_value
+        probe.recv.return_value = json.dumps({'Data': None, 'MainboardID': '000000000001d354'}).encode()
+        self.assertEqual(discover('printer.local'), '000000000001d354')
+
     @patch('discovery.socket.gethostbyname', return_value='8.8.8.8')
     def test_public_target_is_rejected(self, resolve):
         with self.assertRaises(ValueError):

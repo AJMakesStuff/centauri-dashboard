@@ -782,3 +782,43 @@ test('a local camera leaves an active replay alone and a lost printer suspends s
   t.sockets[0].onclose();
   assert.equal(t.run('suspended'), true);
 });
+
+test('an unsent target typed during a print survives status updates after losing focus', () => {
+  const t = setup({ printerIp: '192.168.1.2', serialNumber: 'board' });
+  const socket = t.sockets[0]; socket.readyState = 1; socket.onopen();
+  const report = temperature => t.run(`updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:1},TempOfNozzle:${temperature}}})`);
+  report(210);
+  const input = t.element('nozzleSetting');
+  input.value = '225'; input.oninput();
+  report(211);
+  assert.equal(input.value, '225');
+  t.run("setDeviceControl('nozzle', 225)");
+  report(212);
+  assert.equal(input.value, '212');
+});
+
+test('late CC1 detection leaves a form switched to the CC2 alone', () => {
+  const t = setup({});
+  t.element('printerIp').value = '192.168.1.2';
+  t.element('settingsForm').onsubmit({ preventDefault() { } });
+  const socket = t.sockets.at(-1); socket.readyState = 1; socket.onopen();
+  t.element('printerModel').value = 'cc2'; t.element('printerModel').onchange();
+  t.element('serialNumber').value = 'SN-TYPED';
+  socket.onmessage({ data: JSON.stringify({ MainboardID: '000000000001d354' }) });
+  assert.equal(t.element('serialNumber').value, 'SN-TYPED');
+  assert.equal(t.element('settingsDialog').open, true);
+  t.element('printerModel').value = 'cc1'; t.element('printerModel').onchange();
+  assert.equal(t.element('serialNumber').value, '000000000001d354');
+});
+
+test('dismissing Settings stops a later detection from closing the reopened form', () => {
+  const t = setup({});
+  t.element('printerIp').value = '192.168.1.2';
+  t.element('settingsForm').onsubmit({ preventDefault() { } });
+  const socket = t.sockets.at(-1); socket.readyState = 1; socket.onopen();
+  t.element('closeButton').onclick();
+  t.element('settingsDialog').events.close();
+  t.element('settingsButton').onclick();
+  socket.onmessage({ data: JSON.stringify({ MainboardID: '000000000001d354' }) });
+  assert.equal(t.element('settingsDialog').open, true);
+});

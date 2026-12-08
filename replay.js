@@ -134,7 +134,7 @@
     } catch (error) {
       if (version === revision) recordingIndicator.hidden = true;
       if (version === revision) { deletePending = false; deleteButton.disabled = false; status.textContent = `Replay unavailable. ${error.message}`; }
-    } finally { busy = false; if (version !== revision && hasStatus) sync(); }
+    } finally { busy = false; if (version !== revision && (hasStatus || deletePending)) sync(); }
   }
   window.printReplay = {
     detach() { ++revision; ++timeRequest; lastStatus = 0; hasStatus = false; active = false; closeFullscreenReplay(); fullscreenButton.hidden = fullscreenButton.disabled = true; panel.hidden = true; recordingIndicator.hidden = true; },

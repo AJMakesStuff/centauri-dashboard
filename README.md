@@ -31,7 +31,7 @@ Stop with `docker compose down`. After updating project files, run `docker compo
 ## Usage
 
 - Configure and save each model separately, then use **CC1**, **CC2**, or **Both** to choose your view.
-- Use **Fullscreen** to expand the camera and the refresh arrow to reconnect.
+- Use **Fullscreen** to expand the camera. A lost printer connection retries automatically.
 - Play resumes a paused job; it cannot start a new print.
 - In Settings, enable **Lock temperatures during a print** or **Lock fans during a print** to prevent changes during active or paused jobs.
 

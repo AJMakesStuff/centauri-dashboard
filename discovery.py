@@ -20,7 +20,7 @@ def discover(address):
             probe.send(b'M99999')
             try:
                 data = json.loads(probe.recv(65535))
-                serial = data.get('Data', {}).get('MainboardID') or data.get('MainboardID')
+                serial = (data.get('Data') or {}).get('MainboardID') or data.get('MainboardID')
                 if isinstance(serial, str) and re.fullmatch(r'[0-9a-fA-F]{8,64}', serial):
                     return serial
             except (socket.timeout, ValueError, AttributeError):

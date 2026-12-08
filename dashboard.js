@@ -108,6 +108,8 @@ const deviceControls = {
   boxFan: { label: 'Chamber fan', max: 100, fan: 'BoxFan' }
 };
 let pendingDevice, devicePrintActive = false;
+// Targets typed but not yet sent must survive status updates after the field loses focus.
+const editedSettings = new Set();
 function deviceControlLocked(control) {
   return Boolean(devicePrintActive && (control.fan ? saved.lockFansDuringPrint : saved.lockTemperaturesDuringPrint));
 }
@@ -130,6 +132,7 @@ function setDeviceControl(key, value) {
     return;
   }
   value = Number(value);
+  editedSettings.delete(key);
   const request = message(403, control.fan ? { TargetFanSpeed: { [control.fan]: value } } : { [control.field]: value });
   pendingDevice = { id: request.Data.RequestID, label: control.label };
   show('deviceControlStatus', control.label + ': ' + value + (control.fan ? '%' : '°C') + ' requested…');
@@ -167,6 +170,10 @@ for (const [key, control] of Object.entries(deviceControls)) {
   $('deviceControlRows').append(form);
   form.onsubmit = event => { event.preventDefault(); setDeviceControl(key, $(key + 'Setting').value); };
   $(key + 'Off').onclick = () => setDeviceControl(key, 0);
+  $(key + 'Setting').oninput = () => {
+    if ($(key + 'Setting').value === '') editedSettings.delete(key);
+    else editedSettings.add(key);
+  };
 }
 function updatePrintControls() {
   const ready = controlsConnected && socket?.readyState === WebSocket.OPEN && !pendingControl;
@@ -177,6 +184,7 @@ function updatePrintControls() {
 function resetPrintControls(connected) {
   controlsConnected = connected;
   devicePrintActive = false;
+  editedSettings.clear();
   clearTimeout(pendingDevice?.timer);
   pendingDevice = undefined;
   updateDeviceControls();
@@ -434,6 +442,7 @@ function updateStatus(raw) {
   if (s.PrintInfo || 'CurrentStatus' in s) {
     printStatus = printCode;
     activePrint = hasActiveJob;
+    if (printInProgress && !devicePrintActive) editedSettings.clear();
     devicePrintActive = printInProgress;
     updateDeviceControls();
     updatePrintControls();
@@ -442,8 +451,10 @@ function updateStatus(raw) {
     for (const [key, control] of Object.entries(deviceControls)) {
       const input = $(key + 'Setting');
       const value = control.fan ? s.CurrentFanSpeed?.[control.fan] : s[key === 'nozzle' ? 'TempOfNozzle' : 'TempOfHotbed'];
-      if (value != null && Number.isFinite(Number(value)) && (input.disabled || document.activeElement !== input)) {
+      const editing = document.activeElement === input || editedSettings.has(key);
+      if (value != null && Number.isFinite(Number(value)) && (deviceControlLocked(control) || !editing)) {
         input.value = String(Math.round(Number(value)));
+        editedSettings.delete(key);
       }
     }
   }
@@ -605,9 +616,13 @@ function connect() {
           saved.serialNumber = serialNumber;
           saveActiveProfile();
           updatePrinterSwitch();
-          $('serialNumber').value = serialNumber;
-          setDiscoveryPending(false);
-          if (settingsPendingClose) { settingsPendingClose = false; if ($('settingsDialog').open) $('settingsDialog').close(); }
+          // The open form may have been switched to the CC2 meanwhile; keep its fields untouched.
+          if ($('printerModel').value !== 'cc2') {
+            $('serialNumber').value = serialNumber;
+            setDiscoveryPending(false);
+            if (settingsPendingClose && $('settingsDialog').open) $('settingsDialog').close();
+          } else if (settingsDrafts?.cc1) settingsDrafts.cc1.serialNumber = serialNumber;
+          settingsPendingClose = false;
           startSession(active, cc2);
         }
       }
@@ -733,7 +748,8 @@ document.addEventListener('fullscreenchange', () => {
   if (fullscreen && !bothView) $('printerSwitch').before($('lightToggle'));
   else $('camera').after($('lightToggle'));
 });
-$('settingsDialog').addEventListener('close', () => cancelSerialProbe(true));
+// Dismissing the form also cancels the pending auto-close, so a later detection cannot shut a reopened one.
+$('settingsDialog').addEventListener('close', () => { settingsPendingClose = false; cancelSerialProbe(true); });
 $('serialNumber').addEventListener('input', () => cancelSerialProbe(true));
 $('closeButton').onclick = () => $('settingsDialog').close();
 // Chrome's own validation bubble is easy to miss inside a modal dialog, and a blocked
