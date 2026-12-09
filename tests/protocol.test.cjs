@@ -195,7 +195,7 @@ test('CC2 authenticates and registers before enabling controls; full status and 
   assert.equal(t.element('pausePrint').disabled, false);
   t.receive({ method: 6000, result: { extruder: { temperature: 211 } } });
   assert.equal(t.element('nozzle').textContent, '211°');
-  assert.equal(t.element('nozzleTarget').textContent, '220°');
+  assert.equal(t.element('nozzleSetting').value, '220');
   assert.equal(t.element('filename').textContent, 'cube.gcode');
   assert.equal(t.element('chamber').textContent, '—');
   assert.match(t.element('camera').src, /:8080/);
@@ -559,8 +559,9 @@ test('CC2 maps heater and fan commands independently and reports device status',
   t.element('nozzleOff').onclick(); t.tick();
   assert.deepEqual(t.clients[0].sent.at(-1).data.params, { extruder: 0 });
   t.receive({ method: 6000, result: { extruder: { target: 210 }, fans: { fan: { speed: 75 } } } });
-  assert.equal(t.element('modelFanReported').textContent, 'Current 75%');
-  assert.equal(t.element('nozzleReported').textContent, 'Target 210°C');
+  assert.equal(t.element('modelFan').textContent, '75%');
+  assert.equal(t.element('modelFanSetting').value, '75');
+  assert.equal(t.element('nozzleSetting').value, '210');
 });
 
 test('temperature lock follows print lifecycle, persists, and blocks commands without locking fans', () => {
@@ -606,25 +607,26 @@ test('saved temperature lock applies to CC2 print status', () => {
   assert.equal(t.element('auxFanApply').disabled, false);
 });
 
-test('printing temperature inputs follow measured readings and preserve idle or focused edits', () => {
+test('target inputs follow reported targets and preserve focused or unsent edits', () => {
   const t = setup({ printerIp: '192.168.1.2', serialNumber: 'board' });
   const socket = t.sockets[0]; socket.readyState = 1; socket.onopen();
-  t.run('updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:1},TempOfNozzle:209.6,TempOfHotbed:59.8,TempTargetNozzle:220}})');
-  assert.equal(t.element('nozzleSetting').value, '210');
+  t.run('updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:1},TempOfNozzle:209.6,TempTargetNozzle:220,TempTargetHotbed:59.8}})');
+  assert.equal(t.element('nozzleSetting').value, '220');
   assert.equal(t.element('bedSetting').value, '60');
-  t.run('updateStatus({Status:{TempOfHotbed:61}})');
-  assert.equal(t.element('bedSetting').value, '61');
-  assert.equal(t.element('nozzleSetting').value, '210');
+  t.run('updateStatus({Status:{TempOfHotbed:61,TempTargetHotbed:65}})');
+  assert.equal(t.element('bedSetting').value, '65');
+  assert.equal(t.element('nozzleSetting').value, '220');
   t.element('nozzleSetting').value = '225';
-  t.run("document.activeElement = $('nozzleSetting'); updateStatus({Status:{TempOfNozzle:211}})");
+  t.run("document.activeElement = $('nozzleSetting'); updateStatus({Status:{TempOfNozzle:211,TempTargetNozzle:221}})");
   assert.equal(t.element('nozzleSetting').value, '225');
   t.element('lockTemperaturesDuringPrint').checked = true;
   t.element('lockTemperaturesDuringPrint').onchange();
-  t.run('updateStatus({Status:{PrintInfo:{Status:6},TempOfNozzle:212}})');
+  t.run('updateStatus({Status:{PrintInfo:{Status:6},TempTargetNozzle:212}})');
   assert.equal(t.element('nozzleSetting').value, '212');
-  t.run('updateStatus({Status:{PrintInfo:{Status:9},TempOfNozzle:100}})');
-  t.element('nozzleSetting').value = '230';
-  t.run('updateStatus({Status:{TempOfNozzle:90}})');
+  t.run("document.activeElement = null; updateStatus({Status:{PrintInfo:{Status:9},TempTargetNozzle:0}})");
+  assert.equal(t.element('nozzleSetting').value, '0');
+  t.element('nozzleSetting').value = '230'; t.element('nozzleSetting').oninput();
+  t.run('updateStatus({Status:{TempOfNozzle:90,TempTargetNozzle:0}})');
   assert.equal(t.element('nozzleSetting').value, '230');
 });
 
@@ -659,9 +661,11 @@ test('fan speeds follow print reports and independent fan lock persists and guar
   t.element('lockFansDuringPrint').checked = false; t.element('lockFansDuringPrint').onchange();
   assert.equal(t.element('modelFanApply').disabled, false);
   t.element('lockFansDuringPrint').checked = true; t.element('lockFansDuringPrint').onchange();
+  t.element('auxFanSetting').value = '40'; t.element('auxFanSetting').oninput();
   t.run('updateStatus({Status:{PrintInfo:{Status:9},CurrentFanSpeed:{AuxiliaryFan:0}}})');
   assert.equal(t.element('auxFanSetting').disabled, false);
-  assert.equal(t.element('auxFanSetting').value, '25');
+  assert.equal(t.element('auxFanSetting').value, '40');
+  assert.equal(t.element('auxFan').textContent, '0%');
   t.run('resetPrintControls(false)');
   assert.equal(t.element('auxFanSetting').disabled, true);
 });
@@ -673,19 +677,6 @@ test('saved fan lock applies to CC2 and fan reports update locked inputs', () =>
   assert.equal(t.element('modelFanSetting').disabled, true);
   assert.equal(t.element('modelFanSetting').value, '75');
   assert.equal(t.element('nozzleSetting').disabled, false);
-});
-
-test('fullscreen gauges follow measured temperatures, retain partial readings, and reset offline', () => {
-  const t = setup({ printerIp: '192.168.1.2', serialNumber: 'board' });
-  t.run('updateStatus({Status:{TempOfNozzle:210,TempOfHotbed:60}})');
-  assert.equal(t.element('nozzleGaugeValue').textContent, '210°');
-  assert.equal(t.element('bedGaugeValue').textContent, '60°');
-  t.run('updateStatus({Status:{TempOfNozzle:211}})');
-  assert.equal(t.element('nozzleGaugeValue').textContent, '211°');
-  assert.equal(t.element('bedGaugeValue').textContent, '60°');
-  t.run('resetPrintControls(false)');
-  assert.equal(t.element('nozzleGaugeValue').textContent, '—');
-  assert.equal(t.element('bedGaugeValue').textContent, '—');
 });
 
 test('fullscreen has no layout toggle, collapse arrows or streamer mode', () => {
@@ -786,7 +777,7 @@ test('a local camera leaves an active replay alone and a lost printer suspends s
 test('an unsent target typed during a print survives status updates after losing focus', () => {
   const t = setup({ printerIp: '192.168.1.2', serialNumber: 'board' });
   const socket = t.sockets[0]; socket.readyState = 1; socket.onopen();
-  const report = temperature => t.run(`updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:1},TempOfNozzle:${temperature}}})`);
+  const report = temperature => t.run(`updateStatus({Status:{CurrentStatus:1,PrintInfo:{Status:1},TempTargetNozzle:${temperature}}})`);
   report(210);
   const input = t.element('nozzleSetting');
   input.value = '225'; input.oninput();

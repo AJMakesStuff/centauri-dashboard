@@ -95,47 +95,76 @@
         <section class="temperatures" id="temperaturesPanel">
           <div class="label temperature-label">Temperatures</div>
           <div class="stat-grid">
-            <div class="stat"><span class="label">Nozzle</span><span class="value" id="nozzle">—</span><span
-                class="target-temperature">Target <span id="nozzleTarget">—</span></span></div>
-            <div class="stat"><span class="label">Bed</span><span class="value" id="bed">—</span><span
-                class="target-temperature">Target <span id="bedTarget">—</span></span></div>
+            <div class="stat"><span class="label">Nozzle</span><span class="value" id="nozzle">—</span>
+              <form class="target-control" id="nozzleForm"><span class="target-row"><span class="target-caption">Target</span><button id="nozzleApply"
+                    class="target-set" type="submit" disabled>Set</button><button id="nozzleOff" class="target-off"
+                    type="button" disabled>Off</button></span><span class="target-field"><input id="nozzleSetting" type="number" min="0"
+                      max="320" step="1" inputmode="numeric" placeholder="—" aria-label="Nozzle target (°C)"
+                      required disabled /><span aria-hidden="true">°</span></span></form>
+            </div>
+            <div class="stat"><span class="label">Bed</span><span class="value" id="bed">—</span>
+              <form class="target-control" id="bedForm"><span class="target-row"><span class="target-caption">Target</span><button id="bedApply"
+                    class="target-set" type="submit" disabled>Set</button><button id="bedOff" class="target-off"
+                    type="button" disabled>Off</button></span><span class="target-field"><input id="bedSetting" type="number" min="0"
+                      max="110" step="1" inputmode="numeric" placeholder="—" aria-label="Bed target (°C)"
+                      required disabled /><span aria-hidden="true">°</span></span></form>
+            </div>
             <div class="stat chamber-stat"><span class="label">Chamber</span><span class="value" id="chamber">—</span>
             </div>
           </div>
         </section>
-      </div>
-    </section>
-    <div class="print-control-panel panel" data-panel-title="Controls" id="printControlPanel">
-      <button id="fullscreenReplayButton" class="fullscreen-replay-button" type="button" aria-controls="replayPanel"
-        aria-expanded="false" disabled hidden>View Replay</button>
-      <div id="controlsPanelContent">
-        <div class="print-controls" role="group" aria-label="Print controls">
-          <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
-            aria-label="Stop the current print" disabled>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="3" y="3" width="10" height="10" />
-            </svg></button>
-          <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
-            aria-label="Resume the paused print" disabled>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M4 2 L14 8 L4 14 Z" />
-            </svg></button>
-          <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
-            disabled>
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
-            </svg></button>
-        </div>
-        <details class="device-panel" id="devicePanel">
-          <summary>Fans &amp; temperature</summary>
-          <div id="deviceControlRows"></div>
-          <p class="device-hint">Set a target or choose Off. Fan speeds use percent.</p>
+        <section class="fans" id="fansPanel">
+          <div class="label temperature-label">Fans</div>
+          <div class="stat-grid">
+            <div class="stat"><span class="label">Part</span><span class="value" id="modelFan">—</span>
+              <form class="target-control" id="modelFanForm"><span class="target-row"><span class="target-caption">Target</span><button id="modelFanApply"
+                    class="target-set" type="submit" disabled>Set</button><button id="modelFanOff" class="target-off"
+                    type="button" disabled>Off</button></span><span class="target-field"><input id="modelFanSetting" type="number" min="0"
+                      max="100" step="1" inputmode="numeric" placeholder="—" aria-label="Part target (%)"
+                      required disabled /><span aria-hidden="true">%</span></span></form>
+            </div>
+            <div class="stat"><span class="label">Aux</span><span class="value" id="auxFan">—</span>
+              <form class="target-control" id="auxFanForm"><span class="target-row"><span class="target-caption">Target</span><button id="auxFanApply"
+                    class="target-set" type="submit" disabled>Set</button><button id="auxFanOff" class="target-off"
+                    type="button" disabled>Off</button></span><span class="target-field"><input id="auxFanSetting" type="number" min="0"
+                      max="100" step="1" inputmode="numeric" placeholder="—" aria-label="Aux target (%)"
+                      required disabled /><span aria-hidden="true">%</span></span></form>
+            </div>
+            <div class="stat"><span class="label">Chamber</span><span class="value" id="boxFan">—</span>
+              <form class="target-control" id="boxFanForm"><span class="target-row"><span class="target-caption">Target</span><button id="boxFanApply"
+                    class="target-set" type="submit" disabled>Set</button><button id="boxFanOff" class="target-off"
+                    type="button" disabled>Off</button></span><span class="target-field"><input id="boxFanSetting" type="number" min="0"
+                      max="100" step="1" inputmode="numeric" placeholder="—" aria-label="Chamber target (%)"
+                      required disabled /><span aria-hidden="true">%</span></span></form>
+            </div>
+          </div>
           <p id="deviceControlStatus" class="print-control-status" role="status" aria-live="polite">Connect to control
             your printer.</p>
-        </details>
-        <p id="printControlStatus" class="print-control-status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="job-controls" aria-label="Print controls">
+          <button id="fullscreenReplayButton" class="fullscreen-replay-button" type="button" aria-controls="replayPanel"
+            aria-expanded="false" disabled hidden>View Replay</button>
+          <div class="print-controls" role="group" aria-label="Print controls">
+            <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
+              aria-label="Stop the current print" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="3" y="3" width="10" height="10" />
+              </svg></button>
+            <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
+              aria-label="Resume the paused print" disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4 2 L14 8 L4 14 Z" />
+              </svg></button>
+            <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
+              disabled>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
+              </svg></button>
+          </div>
+          <p id="printControlStatus" class="print-control-status" role="status" aria-live="polite"></p>
+        </section>
       </div>
-    </div>
+    </section>
       </div>
     </div>
     <div class="status"><span class="dot"></span><span id="connection"><b>Not connected.</b> Open Settings to

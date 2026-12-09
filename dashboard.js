@@ -110,6 +110,8 @@ const deviceControls = {
 let pendingDevice, devicePrintActive = false;
 // Targets typed but not yet sent must survive status updates after the field loses focus.
 const editedSettings = new Set();
+// Last value the printer reported for each control, restored when an edit is cancelled with Escape.
+const reportedSettings = new Map();
 function deviceControlLocked(control) {
   return Boolean(devicePrintActive && (control.fan ? saved.lockFansDuringPrint : saved.lockTemperaturesDuringPrint));
 }
@@ -132,7 +134,7 @@ function setDeviceControl(key, value) {
     return;
   }
   value = Number(value);
-  editedSettings.delete(key);
+  markEdited(key, false);
   const request = message(403, control.fan ? { TargetFanSpeed: { [control.fan]: value } } : { [control.field]: value });
   pendingDevice = { id: request.Data.RequestID, label: control.label };
   show('deviceControlStatus', control.label + ': ' + value + (control.fan ? '%' : '°C') + ' requested…');
@@ -160,19 +162,17 @@ function handleDeviceResponse(raw) {
   updateDeviceControls();
   send(0, {});
 }
-for (const [key, control] of Object.entries(deviceControls)) {
-  const form = document.createElement('form');
-  form.className = 'device-control-row';
-  form.className += control.fan ? ' fan-control-row' : ' heater-control-row';
-  const unit = control.fan ? '%' : '°C';
-  form.innerHTML = '<label for="' + key + 'Setting">' + control.label + ' <span id="' + key + 'Reported">—</span></label><div class="device-control-inputs"><input id="' + key + 'Setting" type="number" min="0" max="' + control.max + '" step="1" placeholder="0–' + control.max + '" aria-label="' + control.label + ' target (' + unit + ')" required disabled /><span>' + unit + '</span><button id="' + key + 'Apply" type="submit" disabled>Set</button><button id="' + key + 'Off" type="button" disabled>Off</button></div>';
-  if (!control.fan) form.innerHTML = '<div class="temperature-gauge" aria-hidden="true"><svg viewBox="0 0 120 100"><path class="gauge-track" d="M22 82 A48 48 0 1 1 98 82" pathLength="100"/><path id="' + key + 'GaugeArc" class="gauge-arc" d="M22 82 A48 48 0 1 1 98 82" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg><span id="' + key + 'GaugeValue" class="gauge-value">—</span><span class="gauge-name">' + control.label + '</span></div>' + form.innerHTML;
-  $('deviceControlRows').append(form);
-  form.onsubmit = event => { event.preventDefault(); setDeviceControl(key, $(key + 'Setting').value); };
+// Each tile's "Target" box: shows the printer's target until edited, then Set replaces Off.
+function markEdited(key, edited) {
+  if (edited) editedSettings.add(key); else editedSettings.delete(key);
+  $(key + 'Form').classList.toggle('edited', edited);
+}
+for (const key of Object.keys(deviceControls)) {
+  $(key + 'Form').onsubmit = event => { event.preventDefault(); setDeviceControl(key, $(key + 'Setting').value); };
   $(key + 'Off').onclick = () => setDeviceControl(key, 0);
-  $(key + 'Setting').oninput = () => {
-    if ($(key + 'Setting').value === '') editedSettings.delete(key);
-    else editedSettings.add(key);
+  $(key + 'Setting').oninput = () => markEdited(key, $(key + 'Setting').value !== '');
+  $(key + 'Setting').onkeydown = event => {
+    if (event.key === 'Escape') { markEdited(key, false); $(key + 'Setting').value = reportedSettings.get(key) ?? ''; }
   };
 }
 function updatePrintControls() {
@@ -184,18 +184,15 @@ function updatePrintControls() {
 function resetPrintControls(connected) {
   controlsConnected = connected;
   devicePrintActive = false;
-  editedSettings.clear();
+  reportedSettings.clear();
   clearTimeout(pendingDevice?.timer);
   pendingDevice = undefined;
   updateDeviceControls();
   show('deviceControlStatus', connected ? 'Ready. Choose a target to apply.' : 'Connect to control your printer.');
   for (const key of Object.keys(deviceControls)) {
     $(key + 'Setting').value = '';
-    show(key + 'Reported', '—');
-    if (!deviceControls[key].fan) {
-      show(key + 'GaugeValue', '—');
-      $(key + 'GaugeArc').setAttribute('stroke-dashoffset', '100');
-    }
+    markEdited(key, false);
+    if (deviceControls[key].fan) show(key, '—');
   }
   printStatus = null;
   activePrint = false;
@@ -413,17 +410,6 @@ function syncCameraPicker() {
 function updateStatus(raw) {
   const s = [raw.Status, raw.Data?.Status, raw.Data?.Data?.Status, raw.Data?.Data, raw.Data, raw].find(value => value && typeof value === 'object' && ('PrintInfo' in value || 'CurrentStatus' in value || 'TempOfNozzle' in value || 'TempOfHotbed' in value || 'CurrentFanSpeed' in value));
   if (!s) return;
-  for (const [key, field] of [['nozzle', 'TempOfNozzle'], ['bed', 'TempOfHotbed']]) {
-    const value = s[field];
-    if (value != null && Number.isFinite(Number(value))) {
-      show(key + 'GaugeValue', degrees(value));
-      $(key + 'GaugeArc').setAttribute('stroke-dashoffset', String(100 - Math.max(0, Math.min(100, Number(value) / deviceControls[key].max * 100))));
-    }
-  }
-  for (const [key, control] of Object.entries(deviceControls)) {
-    const value = control.fan ? s.CurrentFanSpeed?.[control.fan] : s[control.field];
-    if (value != null && Number.isFinite(Number(value))) show(key + 'Reported', (control.fan ? 'Current ' : 'Target ') + Math.round(Number(value)) + (control.fan ? '%' : '°C'));
-  }
   const info = s.PrintInfo || {};
   const total = Number(info.TotalTicks), current = Number(info.CurrentTicks);
   const machineCode = Number(Array.isArray(s.CurrentStatus) ? s.CurrentStatus[0] : s.CurrentStatus);
@@ -442,20 +428,23 @@ function updateStatus(raw) {
   if (s.PrintInfo || 'CurrentStatus' in s) {
     printStatus = printCode;
     activePrint = hasActiveJob;
-    if (printInProgress && !devicePrintActive) editedSettings.clear();
+    if (printInProgress && !devicePrintActive) for (const key of Object.keys(deviceControls)) markEdited(key, false);
     devicePrintActive = printInProgress;
     updateDeviceControls();
     updatePrintControls();
   }
-  if (devicePrintActive) {
-    for (const [key, control] of Object.entries(deviceControls)) {
-      const input = $(key + 'Setting');
-      const value = control.fan ? s.CurrentFanSpeed?.[control.fan] : s[key === 'nozzle' ? 'TempOfNozzle' : 'TempOfHotbed'];
-      const editing = document.activeElement === input || editedSettings.has(key);
-      if (value != null && Number.isFinite(Number(value)) && (deviceControlLocked(control) || !editing)) {
-        input.value = String(Math.round(Number(value)));
-        editedSettings.delete(key);
-      }
+  // Fans report only their current speed, which is also what the fan tile's target shows.
+  for (const [key, control] of Object.entries(deviceControls)) {
+    const value = control.fan ? s.CurrentFanSpeed?.[control.fan] : s[control.field];
+    if (value == null || !Number.isFinite(Number(value))) continue;
+    const reported = String(Math.round(Number(value)));
+    const input = $(key + 'Setting');
+    if (control.fan) show(key, reported + '%');
+    reportedSettings.set(key, reported);
+    const editing = document.activeElement === input || editedSettings.has(key);
+    if (deviceControlLocked(control) || !editing) {
+      input.value = reported;
+      markEdited(key, false);
     }
   }
   const reportedProgress = info.Progress == null ? NaN : Number(info.Progress);
@@ -464,8 +453,8 @@ function updateStatus(raw) {
   show('filename', hasActiveJob ? info.Filename : 'Waiting for a print…'); show('progress', percent === null ? '—' : `${percent}%`); $('progressFill').style.width = `${percent || 0}%`;
   const remaining = info.RemainingSeconds == null ? total - current : Number(info.RemainingSeconds);
   show('layer', hasActiveJob ? `Layer ${info.CurrentLayer ?? '—'} / ${info.TotalLayer ?? '—'}` : 'Ready when you are'); show('remaining', hasActiveJob ? `Finishes ${finishTime(remaining)} · ${duration(remaining)} left` : 'No print queued');
-  show('nozzle', degrees(s.TempOfNozzle)); show('nozzleTarget', degrees(s.TempTargetNozzle));
-  show('bed', degrees(s.TempOfHotbed)); show('bedTarget', degrees(s.TempTargetHotbed)); show('chamber', degrees(s.TempOfBox));
+  show('nozzle', degrees(s.TempOfNozzle));
+  show('bed', degrees(s.TempOfHotbed)); show('chamber', degrees(s.TempOfBox));
   if (s.LightStatus && 'SecondLight' in s.LightStatus) updateLightState(Number(s.LightStatus.SecondLight) === 1 || s.LightStatus.SecondLight === true);
 }
 // CC1 announces its MainboardID in the topic of the frames it pushes on connect, so the
@@ -644,12 +633,6 @@ function connect() {
 }
 const mobileFullscreenQuery = typeof matchMedia === 'function'
   ? matchMedia('(max-width: 720px), (max-width: 960px) and (max-height: 600px)') : null;
-if (typeof ResizeObserver !== 'undefined') {
-  new ResizeObserver(() => {
-    document.querySelector('.shell').style.setProperty(
-      '--controls-panel-height', `${$('printControlPanel').offsetHeight}px`);
-  }).observe($('printControlPanel'));
-}
 for (const setting of ['lockTemperaturesDuringPrint', 'lockFansDuringPrint']) {
   $(setting).checked = saved[setting] === true;
   $(setting).onchange = () => {
