@@ -1,11 +1,24 @@
-:root {
-    color-scheme: dark;
-    --bg: #090d12;
-    --line: #263242;
-    --text: #f1f5f9;
-    --muted: #91a0b4;
-    --accent: #43d9a3;
-    --danger: #ff6b6b;
+/* Light, professional theme. Over-camera panels and fullscreen switch to a dark glass scope below. */
+:root,
+.shell.both-view:fullscreen {
+    color-scheme: light;
+    --bg: #f3f5f9;
+    --surface: #ffffff;
+    --surface-2: #f1f4f9;
+    --inset: #f5f7fb;
+    --line: #e1e6ee;
+    --text: #111827;
+    --label: #374151;
+    --muted: #5f6b7e;
+    --accent: #2563eb;
+    --accent-strong: #1d4ed8;
+    --accent-contrast: #ffffff;
+    --ok: #16a34a;
+    --ok-text: #15803d;
+    --danger: #d92d20;
+    --track: #dbe2ec;
+    --glass: #0f1720b8;
+    --shadow: 0 1px 2px #1018280d, 0 8px 24px #1018280f;
 }
 
 * {
@@ -15,12 +28,13 @@
 body {
     margin: 0;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: radial-gradient(900px 500px at 50% -120px, #1c3542 0%, var(--bg) 64%);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
     color: var(--text);
 }
 
 .shell {
-    max-width: 1280px;
+    max-width: 1440px;
     min-height: 100vh;
     margin: auto;
     padding: 24px;
@@ -30,6 +44,26 @@ body {
     max-width: none;
     padding: 0;
     background: var(--bg);
+}
+
+/* Fullscreen sits on top of the video, so it uses a dark scope. */
+.shell:fullscreen {
+    color-scheme: dark;
+    color: var(--text);
+    --bg: #0b1017;
+    --surface: #111a24;
+    --surface-2: #1a2532;
+    --inset: #07101870;
+    --line: #ffffff2e;
+    --text: #f1f5f9;
+    --label: #d5deea;
+    --muted: #b4c0d0;
+    --accent: #60a5fa;
+    --ok: #34d399;
+    --ok-text: #4ade80;
+    --danger: #ff7b72;
+    --track: #ffffff30;
+    --shadow: 0 8px 30px #0006;
 }
 
 .shell:fullscreen header {
@@ -71,7 +105,7 @@ body {
     bottom: 16px;
     width: min(430px, calc(100% - 32px));
     margin: 0;
-    background: #0710189c;
+    background: var(--glass);
 }
 
 .shell:fullscreen .temperature-label {
@@ -86,14 +120,34 @@ header {
     margin-bottom: 20px;
 }
 
+.shell:not(:fullscreen) header {
+    padding: 14px 20px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.shell:not(:fullscreen) header h1::before {
+    content: "";
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 10px;
+    border-radius: 3px;
+    background: var(--accent);
+    vertical-align: .08em;
+}
+
 h1 {
     font-size: clamp(1.25rem, 3vw, 1.7rem);
     margin: 0;
-    letter-spacing: -.04em;
+    letter-spacing: -.02em;
+    font-weight: 700;
 }
 
 .sub {
-    margin: 4px 0 0;
+    margin: 4px 0 0 20px;
     color: var(--muted);
     font-size: .88rem;
 }
@@ -105,23 +159,39 @@ h1 {
 
 button {
     border: 1px solid var(--line);
-    background: #1a2532;
+    background: var(--surface);
     color: var(--text);
     border-radius: 9px;
     padding: 9px 12px;
     cursor: pointer;
     font: inherit;
+    font-weight: 500;
+    transition: background .15s, border-color .15s, box-shadow .15s;
+}
+
+.shell:not(:fullscreen) header button {
+    box-shadow: 0 1px 2px #1018280d;
 }
 
 button:hover {
-    background: #243244;
+    background: var(--surface-2);
+}
+
+button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 button.primary {
     background: var(--accent);
-    color: #062117;
+    color: var(--accent-contrast);
     border-color: var(--accent);
-    font-weight: 700;
+    font-weight: 600;
+}
+
+button.primary:hover {
+    background: var(--accent-strong);
+    border-color: var(--accent-strong);
 }
 
 .camera {
@@ -129,9 +199,13 @@ button.primary {
     overflow: hidden;
     border: 1px solid var(--line);
     border-radius: 16px;
-    background: #04070a;
-    aspect-ratio: 16/8.4;
-    box-shadow: 0 24px 70px #0008;
+    background: #0b1017;
+    aspect-ratio: 16/9;
+    box-shadow: var(--shadow);
+}
+
+.shell:fullscreen .camera {
+    box-shadow: none;
 }
 
 .camera img,
@@ -147,7 +221,7 @@ button.primary {
     inset: 0;
     display: grid;
     place-items: center;
-    color: var(--muted);
+    color: #9fb0c5;
     text-align: center;
     padding: 24px;
 }
@@ -167,7 +241,10 @@ button.primary {
     gap: 7px;
     padding: 6px 9px;
     border-radius: 999px;
-    background: #09130fcc;
+    background: #0b1017cc;
+    color: #fff;
+    --danger: #ff7b72;
+    --accent: #34d399;
     font-size: .75rem;
     font-weight: 700;
     letter-spacing: .06em;
@@ -181,8 +258,8 @@ button.primary {
 }
 
 .online .dot {
-    background: var(--accent);
-    box-shadow: 0 0 12px var(--accent);
+    background: var(--ok);
+    box-shadow: 0 0 10px var(--ok);
 }
 
 .live {
@@ -222,12 +299,12 @@ button.primary {
     align-items: end;
     gap: 28px;
     width: 100%;
-    margin-top: 16px;
-    padding: 18px;
-    border: 1px solid #ffffff2b;
-    border-radius: 13px;
-    background: #101923;
-    box-shadow: 0 8px 30px #0006;
+    margin-top: 20px;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
 }
 
 .overlay-heading {
@@ -238,22 +315,22 @@ button.primary {
 }
 
 .live.online .dot {
-    background: var(--accent);
-    box-shadow: 0 0 0 0 #43d9a3aa;
+    background: #34d399;
+    box-shadow: 0 0 0 0 #34d399aa;
     animation: connection-pulse 1.5s infinite;
 }
 
 @keyframes connection-pulse {
     0% {
-        box-shadow: 0 0 0 0 #43d9a3aa;
+        box-shadow: 0 0 0 0 #34d399aa;
     }
 
     70% {
-        box-shadow: 0 0 0 8px #43d9a300;
+        box-shadow: 0 0 0 8px #34d39900;
     }
 
     100% {
-        box-shadow: 0 0 0 0 #43d9a300;
+        box-shadow: 0 0 0 0 #34d39900;
     }
 }
 
@@ -293,7 +370,7 @@ button.primary {
     height: 9px;
     overflow: hidden;
     border-radius: 99px;
-    background: #263342;
+    background: var(--track);
     margin: 9px 0 8px;
 }
 
@@ -303,7 +380,7 @@ button.primary {
     height: 100%;
     width: 0%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--accent), #75e9c4);
+    background: linear-gradient(90deg, var(--accent), #60a5fa);
     transition: width .35s;
 }
 
@@ -353,7 +430,8 @@ button.primary {
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: #0710189c;
+    background: var(--glass);
+    backdrop-filter: blur(6px);
 }
 
 .print-controls {
@@ -364,7 +442,7 @@ button.primary {
     padding: 5px;
     border: 1px solid var(--line);
     border-radius: 11px;
-    background: #07101870;
+    background: var(--inset);
 }
 
 .shell:fullscreen .print-control-panel {
@@ -377,7 +455,7 @@ button.primary {
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: #0710189c;
+    background: var(--glass);
 }
 
 .print-control-panel .print-controls {
@@ -418,7 +496,7 @@ button.primary {
 }
 
 .print-controls .resume-print {
-    color: var(--accent);
+    color: var(--ok-text);
 }
 
 .print-controls .stop-print {
@@ -428,7 +506,7 @@ button.primary {
 .print-controls button:disabled {
     opacity: .35;
     cursor: not-allowed;
-    background: #1a2532;
+    background: var(--surface);
 }
 
 .print-controls button:focus-visible {
@@ -468,7 +546,7 @@ button.primary {
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 999px;
-    background: #ffffff18;
+    background: var(--track);
     cursor: pointer;
     transition: background .18s ease, border-color .18s ease;
 }
@@ -481,7 +559,8 @@ button.primary {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--muted);
+    background: #fff;
+    box-shadow: 0 1px 2px #0003;
     transition: transform .18s ease, background .18s ease;
 }
 
@@ -491,7 +570,7 @@ button.primary {
 }
 
 .toggle-setting input:checked::before {
-    background: #04110c;
+    background: #fff;
     transform: translateX(18px);
 }
 
@@ -526,8 +605,8 @@ dialog h3 {
 
 .stat {
     padding: 13px;
-    border: 1px solid #ffffff25;
-    background: #07101870;
+    border: 1px solid var(--line);
+    background: var(--inset);
     border-radius: 11px;
 }
 
@@ -561,10 +640,11 @@ dialog h3 {
     width: 38px;
     height: 38px;
     padding: 9px;
-    border-color: var(--line);
+    border-color: #ffffff40;
     border-radius: 9px;
-    background: #1a2532;
-    color: var(--text);
+    background: #0b1017b3;
+    color: #fff;
+    backdrop-filter: blur(6px);
     font-size: 1rem;
     line-height: 1;
     transition: color .2s, background .2s, border-color .2s, box-shadow .2s;
@@ -625,7 +705,7 @@ footer {
     gap: 7px;
     margin-top: 32px;
     padding: 20px 0 5px;
-    color: #91a0b4;
+    color: var(--muted);
     font-size: .78rem;
     letter-spacing: .025em;
     text-align: center;
@@ -638,11 +718,11 @@ footer::before {
     right: 15%;
     height: 1px;
     content: "";
-    background: linear-gradient(90deg, transparent, #43d9a36b 35%, #ffffff45 50%, #43d9a36b 65%, transparent);
+    background: linear-gradient(90deg, transparent, #2563eb55 35%, var(--line) 50%, #2563eb55 65%, transparent);
 }
 
 footer strong {
-    color: #dce7f2;
+    color: var(--text);
     font-size: .8rem;
     font-weight: 650;
     letter-spacing: .04em;
@@ -653,11 +733,11 @@ footer strong {
     place-items: center;
     width: 20px;
     height: 20px;
-    border: 1px solid #43d9a35c;
+    border: 1px solid #2563eb55;
     border-radius: 50%;
     color: var(--accent);
     font-size: .65rem;
-    box-shadow: 0 0 18px #43d9a324;
+    background: #2563eb12;
 }
 
 .shell:fullscreen footer {
@@ -668,14 +748,15 @@ dialog {
     width: min(500px, calc(100% - 32px));
     border: 1px solid var(--line);
     border-radius: 14px;
-    background: #121923;
+    background: var(--surface);
     color: var(--text);
     padding: 22px;
-    box-shadow: 0 20px 70px #000b;
+    box-shadow: 0 20px 60px #10182840;
 }
 
 dialog::backdrop {
-    background: #0009;
+    background: #10182873;
+    backdrop-filter: blur(2px);
 }
 
 .settings-header {
@@ -718,7 +799,7 @@ dialog .settings-notice {
     width: 15px;
     height: 15px;
     margin-top: -8px;
-    border: 2px solid #ffffff26;
+    border: 2px solid var(--line);
     border-top-color: var(--accent);
     border-radius: 50%;
     animation: field-spinner .7s linear infinite;
@@ -740,18 +821,26 @@ label {
     display: block;
     margin: 14px 0 5px;
     font-size: .82rem;
-    color: #c6d1df;
+    color: var(--label);
+    font-weight: 500;
 }
 
 input,
 select {
     width: 100%;
     border: 1px solid var(--line);
-    background: #091018;
+    background: var(--surface);
     color: var(--text);
     border-radius: 8px;
     padding: 10px;
     font: inherit;
+}
+
+input:focus-visible,
+select:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    outline-offset: 0;
+    border-color: var(--accent);
 }
 
 .actions {
@@ -814,7 +903,7 @@ select {
 
 .printer-switch button[aria-pressed="true"] {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--accent-contrast);
     border-color: var(--accent);
 }
 
@@ -876,8 +965,8 @@ select {
     max-width: 1920px;
 }
 
-.both-view>.camera,
-.both-view>.overlay,
+.both-view .camera,
+.both-view .overlay,
 .both-view>.status,
 .both-view>footer,
 .both-view #settingsButton {
@@ -940,8 +1029,8 @@ select {
 }
 
 /* The combined fullscreen view must never reveal the parent printer's UI. */
-.shell.both-view>.camera,
-.shell.both-view>.overlay,
+.shell.both-view .camera,
+.shell.both-view .overlay,
 .shell.both-view>.status,
 .shell.both-view #lightToggle {
     display: none;
@@ -1050,7 +1139,7 @@ select {
         grid-column: 1 / -1;
         grid-row: 2;
         padding: 4px;
-        background: #101923;
+        background: var(--surface);
         border: 1px solid var(--line);
         border-radius: 13px;
     }
@@ -1100,7 +1189,7 @@ select {
         border: 0;
         border-top: 1px solid var(--line);
         border-radius: 0;
-        background: #101923;
+        background: var(--surface);
     }
 
     .shell:not(:fullscreen) #controlsPanelContent {
@@ -1301,7 +1390,7 @@ select {
         padding: 0;
         transform: none;
         transition: none;
-        background: #101923;
+        background: var(--surface);
         border: 1px solid var(--line);
     }
 
@@ -1444,11 +1533,12 @@ select {
 }
 
 .replay-panel {
-    margin: 16px 0;
+    margin: 20px 0 0;
     padding: 16px;
     border: 1px solid var(--line);
-    border-radius: 12px;
-    background: #101720;
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
 }
 
 .replay-toolbar {
@@ -1515,7 +1605,7 @@ select {
 
 .replay-panel [hidden],
 .replay-panel[hidden],
-.both-view>.replay-panel {
+.both-view .replay-panel {
     display: none;
 }
 
@@ -1567,14 +1657,14 @@ select {
     display: block;
     width: 40px;
     margin: 0 auto 12px;
-    background: #101923;
+    background: var(--surface);
 }
 
-.shell:fullscreen>.replay-panel {
+.shell:fullscreen .replay-panel {
     display: none;
 }
 
-.shell:fullscreen>.replay-panel.fullscreen-replay-open:not([hidden]) {
+.shell:fullscreen .replay-panel.fullscreen-replay-open:not([hidden]) {
     display: block;
     position: fixed;
     z-index: 20;
@@ -1609,7 +1699,7 @@ select {
 }
 
 @media (max-width: 480px) {
-    .shell:fullscreen>.replay-panel.fullscreen-replay-open:not([hidden]) {
+    .shell:fullscreen .replay-panel.fullscreen-replay-open:not([hidden]) {
         right: 12px;
         width: calc(100vw - 24px);
         padding: 12px;
@@ -1858,5 +1948,545 @@ select {
     .shell:not(.both-view):fullscreen .overlay .target-temperature {
         font-size: .62rem;
         margin-top: 1px;
+    }
+}
+
+.shell:not(:fullscreen) .status {
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.label {
+    font-weight: 600;
+}
+
+/* Outside fullscreen the controls are their own card in the sidebar, under the job panel. */
+.both-view .print-control-panel {
+    display: none;
+}
+
+.shell:not(:fullscreen) .print-control-panel {
+    position: static;
+    width: 100%;
+    max-width: none;
+    padding: 18px 22px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    backdrop-filter: none;
+}
+
+.shell:not(:fullscreen) #controlsPanelContent {
+    max-height: none;
+    overflow: visible;
+}
+
+/* ---- Flair: entrance, hover and ambient animations (never in fullscreen; all respect reduced motion) ---- */
+@keyframes rise-in {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes brand-glow {
+
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 #2563eb66;
+    }
+
+    50% {
+        box-shadow: 0 0 0 6px #2563eb00;
+    }
+}
+
+@keyframes accent-flow {
+    to {
+        background-position: 200% 0;
+    }
+}
+
+@keyframes stripe-slide {
+    to {
+        background-position: 28px 0, 0 0;
+    }
+}
+
+@keyframes empty-breathe {
+
+    0%,
+    100% {
+        opacity: .55;
+    }
+
+    50% {
+        opacity: 1;
+    }
+}
+
+/* Soft page backdrop */
+body {
+    background:
+        radial-gradient(900px 420px at 85% -140px, #2563eb14, transparent 70%),
+        radial-gradient(700px 380px at -5% -100px, #06b6d412, transparent 70%),
+        var(--bg);
+    background-attachment: fixed;
+}
+
+/* Staggered entrance (first load only: the .intro class is removed once it has played) */
+.shell.intro:not(:fullscreen)>header,
+.shell.intro:not(:fullscreen) .camera,
+.shell.intro:not(:fullscreen) .overlay,
+.shell.intro:not(:fullscreen) .print-control-panel,
+.shell.intro:not(:fullscreen)>.status {
+    animation: rise-in .55s cubic-bezier(.22, 1, .36, 1) backwards;
+}
+
+.shell.intro:not(:fullscreen) .camera {
+    animation-delay: .06s;
+}
+
+.shell.intro:not(:fullscreen) .overlay {
+    animation-delay: .12s;
+}
+
+.shell.intro:not(:fullscreen) .print-control-panel {
+    animation-delay: .18s;
+}
+
+.shell.intro:not(:fullscreen)>.status {
+    animation-delay: .24s;
+}
+
+/* Header: pulsing brand marker and a flowing gradient edge */
+.shell:not(:fullscreen) header {
+    position: relative;
+    overflow: hidden;
+}
+
+.shell:not(:fullscreen) header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #2563eb, #06b6d4, #8b5cf6, #2563eb);
+    background-size: 200% 100%;
+    animation: accent-flow 6s linear infinite;
+    opacity: .85;
+}
+
+.shell:not(:fullscreen) header h1::before {
+    animation: brand-glow 2.4s ease-in-out infinite;
+}
+
+/* Cards lift on hover */
+.shell:not(:fullscreen) .overlay,
+.shell:not(:fullscreen) .print-control-panel,
+.shell:not(:fullscreen) .camera,
+.shell:not(:fullscreen) .status {
+    transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+}
+
+@media (hover: hover) {
+
+    .shell:not(:fullscreen) .overlay:hover,
+    .shell:not(:fullscreen) .print-control-panel:hover {
+        transform: translateY(-2px);
+        border-color: #2563eb40;
+        box-shadow: 0 2px 4px #1018280d, 0 14px 32px #2563eb1f;
+    }
+
+    .shell:not(:fullscreen) .camera:hover {
+        box-shadow: 0 2px 4px #1018280d, 0 16px 36px #1018282e;
+    }
+
+    .stat {
+        transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+
+    .stat:hover {
+        transform: translateY(-2px);
+        border-color: #2563eb55;
+        box-shadow: 0 6px 16px #2563eb1a;
+    }
+
+    button:not(:disabled):hover {
+        border-color: #2563eb66;
+    }
+
+    .shell:not(:fullscreen) header button:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 4px 10px #2563eb26;
+    }
+}
+
+button:not(:disabled):active {
+    transform: scale(.95);
+}
+
+.print-controls button:not(:disabled):hover {
+    box-shadow: 0 0 0 3px #2563eb1f;
+}
+
+/* Settings gear spins on hover */
+#settingsButton {
+    transition: transform .5s cubic-bezier(.22, 1, .36, 1), background .15s, border-color .15s;
+}
+
+@media (hover: hover) {
+    #settingsButton:hover {
+        transform: rotate(90deg);
+    }
+}
+
+/* Dialog pops in */
+dialog[open] {
+    animation: rise-in .3s cubic-bezier(.22, 1, .36, 1) backwards;
+}
+
+dialog[open]::backdrop {
+    animation: fade-in .3s ease backwards;
+}
+
+@keyframes fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+/* Progress bar: moving stripes over the gradient while a print is running */
+.fill {
+    background:
+        repeating-linear-gradient(-45deg, #ffffff30 0 8px, transparent 8px 16px) 0 0 / 28px 100%,
+        linear-gradient(90deg, #2563eb, #06b6d4);
+    animation: stripe-slide .9s linear infinite;
+    box-shadow: 0 0 10px #2563eb55;
+}
+
+.track {
+    box-shadow: inset 0 1px 2px #10182814;
+}
+
+/* Values ease when they change; headline number gets a gradient */
+.stat .value,
+.progress-row strong {
+    font-variant-numeric: tabular-nums;
+}
+
+.progress-row strong {
+    background: linear-gradient(90deg, #1d4ed8, #0891b2);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+/* Idle camera message breathes */
+.camera .empty:not([hidden]) span {
+    animation: empty-breathe 3.2s ease-in-out infinite;
+}
+
+.camera .empty:not([hidden])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(420px 220px at 50% 50%, #2563eb26, transparent 70%);
+    pointer-events: none;
+}
+
+/* Toggles & disclosure */
+.device-panel summary {
+    transition: color .15s;
+}
+
+.device-panel summary:hover {
+    color: var(--accent);
+}
+
+.device-panel[open] summary {
+    color: var(--accent);
+}
+
+.device-panel>*:not(summary) {
+    animation: rise-in .3s ease backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .shell>*,
+    .shell header::after,
+    .shell header h1::before,
+    .fill,
+    .camera .empty span,
+    dialog[open],
+    dialog[open]::backdrop,
+    .device-panel>* {
+        animation: none !important;
+    }
+
+    .overlay,
+    .stat,
+    button,
+    #settingsButton {
+        transition: none !important;
+        transform: none !important;
+    }
+}
+
+/* ---- Panel columns and Edit mode ---- */
+.layout-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+.col {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.shell:fullscreen .layout-columns,
+.shell:fullscreen .col,
+.both-view .layout-columns,
+.both-view .col {
+    display: contents;
+}
+
+.shell:not(:fullscreen) .layout-columns .panel {
+    margin: 0;
+}
+
+@media (min-width: 1000px) {
+
+    /* Three columns (left, middle, right). The column holding the camera takes the free width; the others are 360px. */
+    .layout-columns {
+        display: flex;
+        align-items: flex-start;
+        gap: 24px;
+    }
+
+    .col {
+        flex: 0 0 360px;
+        width: 360px;
+        gap: 20px;
+    }
+
+    .col:has(> .camera) {
+        flex: 1 1 0;
+        width: auto;
+    }
+
+    /* A column with nothing visible in it disappears (while editing it stays as a drop target). */
+    .shell:not(:fullscreen) .layout-columns:not(.editing-cols)>.col:not(:has(> :not([hidden]))) {
+        display: none;
+    }
+
+    /* Panels in a narrow column stack the job details and temperatures. */
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay {
+        grid-template-columns: 1fr;
+        align-items: stretch;
+        gap: 0;
+        padding: 0;
+        overflow: hidden;
+    }
+
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .job-details,
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .temperatures {
+        padding: 22px;
+    }
+
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .temperatures {
+        border-top: 1px solid var(--line);
+        background: var(--inset);
+    }
+
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .stat {
+        background: var(--surface);
+    }
+
+    .shell.editing .col:not(:has(> .panel)) {
+        flex-basis: 160px;
+        width: 160px;
+        border: 2px dashed #2563eb55;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        font-size: .8rem;
+    }
+
+    .shell.editing .col:not(:has(> .panel))::after {
+        content: "Drop a panel here";
+    }
+}
+
+@media (max-width: 999px) {
+
+    .edit-layout-button,
+    .edit-bar {
+        display: none !important;
+    }
+}
+
+.shell:fullscreen .edit-layout-button,
+.shell:fullscreen .edit-bar,
+.both-view .edit-layout-button,
+.both-view .edit-bar,
+.embedded-dashboard .edit-layout-button {
+    display: none !important;
+}
+
+.edit-layout-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.edit-layout-button svg {
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+}
+
+.edit-layout-button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-contrast);
+}
+
+.edit-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin: -8px 0 20px;
+    padding: 10px 16px;
+    border: 1px dashed #2563eb80;
+    border-radius: 12px;
+    background: #2563eb0f;
+    color: var(--label);
+    font-size: .88rem;
+    animation: rise-in .3s ease backwards;
+}
+
+.edit-bar[hidden] {
+    display: none;
+}
+
+.shell.editing .panel {
+    position: relative;
+    cursor: grab;
+    outline: 2px dashed #2563eb80;
+    outline-offset: 4px;
+    user-select: none;
+    -webkit-user-select: none;
+    /* The name tag sits outside the panel, so nothing may clip it. */
+    overflow: visible;
+    transition: opacity .15s, box-shadow .15s;
+}
+
+/* No replay yet: show an empty placeholder while editing so it can still be placed. */
+.shell.editing .replay-panel[hidden] {
+    display: block;
+}
+
+.shell.editing .replay-panel[hidden]>* {
+    display: none;
+}
+
+.shell.editing .replay-panel[hidden]::after {
+    content: "Replay \2014  shown here only when a print replay is available";
+    display: block;
+    padding: 6px 4px;
+    color: var(--muted);
+    font-size: .85rem;
+    text-align: center;
+}
+
+.shell.editing .camera img,
+.shell.editing .camera video,
+.shell.editing .camera .empty {
+    border-radius: inherit;
+}
+
+.shell.editing .overlay .temperatures {
+    border-radius: 0 0 14px 14px;
+}
+
+.shell.editing .layout-columns {
+    align-items: stretch;
+}
+
+.shell.editing .panel>* {
+    pointer-events: none;
+}
+
+.shell.editing .panel::before {
+    content: "⠿  " attr(data-panel-title);
+    position: absolute;
+    z-index: 30;
+    top: -13px;
+    left: 14px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    box-shadow: 0 2px 8px #2563eb55;
+    pointer-events: none;
+}
+
+.shell.editing .panel:active {
+    cursor: grabbing;
+}
+
+.shell.editing .panel.dragging {
+    opacity: .4;
+    outline-style: solid;
+    outline-color: var(--accent);
+}
+
+.shell.editing .panel.drop-before {
+    box-shadow: 0 -6px 0 0 var(--accent);
+}
+
+.shell.editing .panel.drop-after {
+    box-shadow: 0 6px 0 0 var(--accent);
+}
+
+.shell.editing .col {
+    min-height: 120px;
+    border-radius: 14px;
+}
+
+.shell.editing .col.drop-into {
+    background: #2563eb12;
+    outline: 2px dashed var(--accent);
+    outline-offset: 4px;
+}
+
+.shell.editing .overlay:hover,
+.shell.editing .print-control-panel:hover {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .edit-bar {
+        animation: none !important;
     }
 }

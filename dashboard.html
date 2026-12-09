@@ -10,7 +10,7 @@
 </head>
 
 <body>
-  <main class="shell">
+  <main class="shell intro">
     <header>
       <div>
         <h1>Centauri Carbon</h1>
@@ -22,13 +22,24 @@
           <button id="switchCC2" type="button" aria-pressed="false">CC2</button>
           <button id="switchBoth" type="button" aria-pressed="false">Both</button>
         </div>
+        <button id="editLayoutButton" class="edit-layout-button" type="button" aria-pressed="false"
+          title="Rearrange the panels"><svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 14.5V17h2.5L15 7.5 12.5 5 3 14.5ZM13.7 3.8l2.5 2.5 1-1a1.2 1.2 0 0 0 0-1.7l-.8-.8a1.2 1.2 0 0 0-1.7 0l-1 1Z" />
+          </svg><span>Edit layout</span></button>
         <button id="fullscreenButton" aria-label="Toggle fullscreen"
           title="Toggle fullscreen">⛶</button><button id="settingsButton" aria-label="Open settings"
           title="Open settings">⚙</button>
       </div>
     </header>
+    <div id="editBar" class="edit-bar" hidden>
+      <span><strong>Edit mode.</strong> Drag a panel onto another panel, or into an empty column, to move it.</span>
+      <button id="resetLayout" type="button">Reset layout</button>
+    </div>
     <section id="bothPrinters" class="both-printers" aria-label="Both printers" hidden></section>
-    <section class="camera" id="cameraFrame" aria-label="Printer camera">
+    <div class="layout-columns" id="layoutColumns">
+      <div class="col col-left" data-col="left"></div>
+      <div class="col col-main" data-col="main">
+    <section class="camera panel" data-panel-title="Camera" id="cameraFrame" aria-label="Printer camera">
       <div class="empty" id="cameraEmpty">
         <span id="cameraOfflineMessage">Connect your printer to start the live camera
           feed.</span>
@@ -46,39 +57,8 @@
         <span id="replayRecording" class="replay-recording" title="Recording replay locally" hidden><span
             class="recording-dot" aria-hidden="true"></span>REC</span>
       </div>
-      <div class="print-control-panel" id="printControlPanel">
-        <button id="fullscreenReplayButton" class="fullscreen-replay-button" type="button" aria-controls="replayPanel"
-          aria-expanded="false" disabled hidden>View Replay</button>
-        <div id="controlsPanelContent">
-          <div class="print-controls" role="group" aria-label="Print controls">
-            <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
-              aria-label="Stop the current print" disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="3" y="3" width="10" height="10" />
-              </svg></button>
-            <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
-              aria-label="Resume the paused print" disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 2 L14 8 L4 14 Z" />
-              </svg></button>
-            <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
-              disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
-              </svg></button>
-          </div>
-          <details class="device-panel" id="devicePanel">
-            <summary>Fans &amp; temperature</summary>
-            <div id="deviceControlRows"></div>
-            <p class="device-hint">Set a target or choose Off. Fan speeds use percent.</p>
-            <p id="deviceControlStatus" class="print-control-status" role="status" aria-live="polite">Connect to control
-              your printer.</p>
-          </details>
-          <p id="printControlStatus" class="print-control-status" role="status" aria-live="polite"></p>
-        </div>
-      </div>
     </section>
-    <section id="replayPanel" class="replay-panel" aria-label="Current print replay" hidden>
+    <section id="replayPanel" class="replay-panel panel" data-panel-title="Replay" aria-label="Current print replay" hidden>
       <div class="replay-toolbar">
         <p id="replayStatus" role="status">Waiting for camera footage…</p>
         <div class="replay-actions">
@@ -96,7 +76,9 @@
       </div>
       <small>Stored locally until the next print, manual deletion, or service restart.</small>
     </section>
-    <section class="overlay" id="overlay">
+      </div>
+      <div class="col col-side" data-col="side">
+    <section class="overlay panel" data-panel-title="Current job" id="overlay">
       <div id="statsPanelContent">
         <section class="job-details">
           <div class="overlay-heading">
@@ -123,6 +105,39 @@
         </section>
       </div>
     </section>
+    <div class="print-control-panel panel" data-panel-title="Controls" id="printControlPanel">
+      <button id="fullscreenReplayButton" class="fullscreen-replay-button" type="button" aria-controls="replayPanel"
+        aria-expanded="false" disabled hidden>View Replay</button>
+      <div id="controlsPanelContent">
+        <div class="print-controls" role="group" aria-label="Print controls">
+          <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
+            aria-label="Stop the current print" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="3" y="3" width="10" height="10" />
+            </svg></button>
+          <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
+            aria-label="Resume the paused print" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 2 L14 8 L4 14 Z" />
+            </svg></button>
+          <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
+            disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
+            </svg></button>
+        </div>
+        <details class="device-panel" id="devicePanel">
+          <summary>Fans &amp; temperature</summary>
+          <div id="deviceControlRows"></div>
+          <p class="device-hint">Set a target or choose Off. Fan speeds use percent.</p>
+          <p id="deviceControlStatus" class="print-control-status" role="status" aria-live="polite">Connect to control
+            your printer.</p>
+        </details>
+        <p id="printControlStatus" class="print-control-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+      </div>
+    </div>
     <div class="status"><span class="dot"></span><span id="connection"><b>Not connected.</b> Open Settings to
         begin.</span></div>
     <footer><span class="footer-mark">✦</span><span>Made with love by</span><strong>A.J.
@@ -177,7 +192,9 @@
   <script src="cc2.js"></script>
   <script src="replay.js"></script>
   <script src="dashboard.js"></script>
+  <script src="layout.js"></script>
   <script>
+    setTimeout(() => document.querySelector('.shell')?.classList.remove('intro'), 1200);
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/service-worker.js')
         .then(() => console.log('Service Worker Registered'))
