@@ -8,7 +8,8 @@ class CC2Connection {
     this.synced = false;
     this.nextId = 0;
     this.lastRequest = 0;
-    const clientId = `1_PC_${crypto.getRandomValues(new Uint32Array(1))[0]}`;
+    const clientId = CC2Connection.clientId();
+    CC2Connection.log('info', `MQTT connecting as ${clientId}.`);
     this.root = `elegoo/${settings.serialNumber}`;
     this.requestTopic = `${this.root}/${clientId}/api_request`;
     const registrationTopic = `${this.root}/${clientId}_req/register_response`;
@@ -19,12 +20,14 @@ class CC2Connection {
       connectTimeout: 10000, keepalive: 30, queueQoSZero: false
     });
     this.timeout = setTimeout(() => this.fail('CC2 registration timed out. Check the serial number, LAN Only mode and port 9001.'), 15000);
-    this.client.on('error', error => this.fail([4, 5].includes(error.code)
+    this.client.on('error', error => (CC2Connection.log('warn', `MQTT error${error?.code != null ? ` (code ${error.code})` : ''}: ${error?.message || error}`), this.fail([4, 5].includes(error.code)
       ? 'CC2 authentication failed. Check the access code in Settings.'
-      : 'CC2 MQTT connection failed. Check LAN Only mode and port 9001.'));
-    this.client.on('close', () => this.close());
+      : 'CC2 MQTT connection failed. Check LAN Only mode and port 9001.')));
+    this.client.on('close', () => { if (this.readyState !== 3) CC2Connection.log('info', 'MQTT connection closed.'); this.close(); });
+    this.client.on('offline', () => CC2Connection.log('warn', 'MQTT client went offline.'));
     this.client.on('connect', () => {
       if (this.readyState === 3) return;
+      CC2Connection.log('info', 'MQTT connected; subscribing and registering.');
       this.client.subscribe([registrationTopic, responseTopic, `${this.root}/api_status`], { qos: 0 }, (error, grants) => {
         if (this.readyState === 3) return;
         if (error || grants?.some(grant => grant.qos === 128)) return this.fail('CC2 status subscription rejected.');
@@ -37,14 +40,22 @@ class CC2Connection {
       try { raw = JSON.parse(payload.toString()); } catch { return; }
       if (!raw || typeof raw !== 'object') return;
       if (topic === registrationTopic) {
-        if (raw.error !== 'ok') return this.fail('CC2 registration rejected. Check the printer connection limit and serial number.');
+        if (raw.error !== 'ok') {
+          CC2Connection.log('warn', `Registration rejected (${raw.error}); a new client ID will be used next time.`);
+          // Never get stuck re-sending an ID the printer refuses; the next attempt picks a new one.
+          try { sessionStorage.removeItem('cc2ClientId'); } catch { }
+          return this.fail('CC2 registration rejected. Check the printer connection limit and serial number.');
+        }
         if (this.readyState === 1) return;
         clearTimeout(this.timeout);
+        CC2Connection.log('info', 'Registered with printer.');
         this.readyState = 1;
         this.onopen?.();
         return;
       }
       if (this.readyState !== 1 || ![responseTopic, `${this.root}/api_status`].includes(topic)) return;
+      // Any reply proves the link is alive, even one that carries nothing to display.
+      this.onmessage?.({ data: 'pong' });
       if (raw.type === 'PONG') return;
       // Broadcast IDs can overlap request IDs; never interpret them as command ACKs.
       const push = [6000, 6008].includes(Number(raw.method));
@@ -52,6 +63,9 @@ class CC2Connection {
       if (request) this.requests.delete(raw.id);
       const result = raw.result;
       if (!result || typeof result !== 'object') return;
+      if (request && result.error_code != null && Number(result.error_code) !== 0) {
+        CC2Connection.log('warn', `Request ${request.method} failed with error code ${result.error_code}.`);
+      }
       if (request && result.error_code != null) {
         this.emit({ Data: { RequestID: request.id, Data: { Ack: result.error_code } } });
       }
@@ -70,6 +84,18 @@ class CC2Connection {
         this.emit({ Status: status });
       }
     });
+  }
+  // Reuse one client ID per tab. The printer only accepts a few registrations, and a fresh random ID on
+  // every reconnect can leave stale ones holding those slots; reusing the ID lets the broker replace
+  // the old session. It is per tab (not per browser) so two open tabs don't keep evicting each other.
+  static clientId() {
+    const fresh = () => `1_PC_${crypto.getRandomValues(new Uint32Array(1))[0]}`;
+    try {
+      let id = sessionStorage.getItem('cc2ClientId');
+      if (!/^1_PC_\d+$/.test(id || '')) sessionStorage.setItem('cc2ClientId', id = fresh());
+      else CC2Connection.log('debug', 'Reusing this tab\'s client ID.');
+      return id;
+    } catch { return fresh(); }
   }
   static merge(target, delta) {
     for (const [key, value] of Object.entries(delta)) {
@@ -160,8 +186,12 @@ class CC2Connection {
     this.publish(this.requestTopic, { id, method: request.method, params: request.params });
     this.flush();
   }
+  static log(level, message) {
+    try { console[level](`[Centauri CC2] ${new Date().toLocaleTimeString()} ${message}`); } catch { }
+  }
   fail(message) {
     if (this.readyState === 3) return;
+    CC2Connection.log('warn', `Connection failed: ${message}`);
     this.onerror?.({ message });
     this.close();
   }

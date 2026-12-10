@@ -7,6 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 
+DISCOVERY_ATTEMPTS = 8
+
+
 def discover(address):
     # Only contact LAN IPv4 targets, never multicast or public services.
     target = socket.gethostbyname(address)
@@ -15,8 +18,10 @@ def discover(address):
         raise ValueError('A LAN printer address is required')
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.connect((target, 3000))
-        probe.settimeout(0.7)
-        for _ in range(3):
+        # Printers on weak Wi-Fi drop packets and can take a few seconds to answer, so keep asking
+        # for most of nginx's proxy timeout instead of giving up after two seconds.
+        probe.settimeout(0.8)
+        for _ in range(DISCOVERY_ATTEMPTS):
             probe.send(b'M99999')
             try:
                 data = json.loads(probe.recv(65535))

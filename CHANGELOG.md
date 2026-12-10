@@ -4,6 +4,12 @@ Notable changes to the Centauri Carbon Dashboard are recorded here.
 
 ## Miscellaneous Changes
 
+- Paused the printer camera in background tabs so it doesn't compete with status updates on a weak Wi-Fi link, and gave a slow printer about a minute to answer before reconnecting
+- Fixed serial number discovery failing on printers with a weak Wi-Fi link: the discovery service now keeps asking for about 6 seconds instead of 2
+- Fixed the printer camera feed staying dark after a dropout: it now retries automatically with backoff while the printer is connected, and restarts when the network or tab comes back
+- Added connection and camera diagnostics to the browser console (filter by `[Centauri`)
+- Fixed the dashboard freezing on a dead printer link after being open for a while: unanswered heartbeats now trigger a reconnect, connection attempts time out, and it retries immediately when the network or tab comes back
+- Fixed CC2 connections sometimes being refused after many reconnects by reusing one client ID per tab
 - Fixed replay footage being deleted by a mid-print camera address change, a CC2 reconnect, a disconnected browser, or a browser using a local camera
 - Fixed new recordings being refused after four finished replays
 - Fixed saving Settings in Both view, remaining time showing 60 minutes, multi-day finish times, repeated CC2 commands being sent out of order, and reconnecting after browser back/forward navigation

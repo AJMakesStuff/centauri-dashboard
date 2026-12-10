@@ -50,7 +50,7 @@ function closeBothView(preserveReplay = false) {
 function showBothPrinters() {
   if (embedded || bothView || !profileReady('cc1') || !profileReady('cc2')) return;
   stopConnection();
-  $('camera').removeAttribute('src'); stopLocalCamera();
+  stopPrinterCamera(); stopLocalCamera();
   bothView = true;
   saved.viewMode = 'both';
   persistSettings();
@@ -97,7 +97,18 @@ function selectPrinter(model) {
   updatePrinterSwitch();
   connect();
 }
-let socket, reconnectTimer, discoveryTimer, heartbeatTimer, connectionVersion = 0, retryDelay = 1500, currentLightOn = false;
+let socket, reconnectTimer, discoveryTimer, heartbeatTimer, connectTimer, connectionVersion = 0, retryDelay = 1500, currentLightOn = false;
+// Liveness tracking: a link that dies without a close frame (Wi-Fi drop, printer reboot, laptop sleep)
+// otherwise stays "open" forever and the dashboard silently freezes.
+let lastMessageAt = 0, lastPingAt = 0, missedPings = 0, retrying = false;
+// On a congested link the printer can go quiet for ~30 seconds and then answer everything at once.
+// Reconnecting then only adds load, so wait for about a minute of silence before giving up.
+const MAX_MISSED_HEARTBEATS = 4;
+const CONNECT_TIMEOUT = 12000;
+// Connection diagnostics. Filter the browser console by "[Centauri" to follow a session.
+function logConnection(level, message, ...details) {
+  try { console[level](`[Centauri ${String(saved.printerModel || '').toUpperCase()}] ${new Date().toLocaleTimeString()} ${message}`, ...details); } catch { }
+}
 const states = { 0: 'Idle', 1: 'Printing', 2: 'Transferring', 3: 'Calibrating', 4: 'Testing' };
 let controlsConnected = false, printStatus = null, activePrint = false, pendingControl;
 const deviceControls = {
@@ -267,9 +278,52 @@ function requestId() {
 }
 function message(cmd, data = {}) { const id = requestId(); return { Id: id, Data: { Cmd: cmd, Data: data, RequestID: id, serialNumber: saved.serialNumber, TimeStamp: Math.floor(Date.now() / 1000), From: 0 }, Topic: `sdcp/request/${saved.serialNumber}` }; }
 function send(cmd, data, target = socket) { if (target?.readyState === WebSocket.OPEN) target.send(JSON.stringify(message(cmd, data))); }
+// An idle CC1 pushes nothing and ignores "ping", so its heartbeat asks for status (Cmd 0), which it
+// always answers. CC2's "ping" already queues a status request.
+function sendHeartbeat(target) {
+  lastPingAt = Date.now();
+  logConnection('info', saved.printerModel === 'cc2' ? 'Heartbeat sent (ping + status request).' : 'Heartbeat sent (status request).');
+  try {
+    target.send('ping');
+    if (saved.printerModel !== 'cc2') send(0, {}, target);
+  } catch { target.onlost?.(); }
+}
 function normalizeUrl(url) { return /^https?:\/\//i.test(url) ? url : `http://${url}`; }
 // A camera URL of "local:" or "local:<deviceId>" selects a camera attached to this computer.
 const isLocalCamera = url => /^local:/i.test(url || '');
+// Printer camera streams drop now and then (Wi-Fi, the printer restarting its streamer, too many
+// viewers). Keep retrying with backoff instead of leaving the feed dark until the next reconnect.
+let printerCameraUrl = '', cameraRetryTimer, cameraRetryDelay = 2000, cameraPaused = false, cameraPauseTimer;
+// The camera stream (~150 KB/s on a CC1) shares the printer's Wi-Fi with its status messages, and on
+// a weak link it can hold them up for 30 seconds or more. A tab nobody is looking at doesn't need it.
+const CAMERA_PAUSE_DELAY = 10000;
+const pageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+function showPrinterCamera(url) {
+  clearTimeout(cameraRetryTimer); cameraRetryTimer = undefined; cameraRetryDelay = 2000;
+  printerCameraUrl = normalizeUrl(url);
+  const img = $('camera'); img.hidden = false;
+  cameraPaused = pageHidden();
+  if (cameraPaused) img.removeAttribute('src'); else img.src = printerCameraUrl;
+}
+function pausePrinterCamera() {
+  if (!printerCameraUrl || cameraPaused) return;
+  clearTimeout(cameraRetryTimer); cameraRetryTimer = undefined;
+  cameraPaused = true;
+  logConnection('info', 'Tab is in the background; pausing the camera to free up the printer\'s Wi-Fi.');
+  $('camera').removeAttribute('src');
+}
+function stopPrinterCamera() {
+  clearTimeout(cameraRetryTimer); cameraRetryTimer = undefined; cameraRetryDelay = 2000;
+  printerCameraUrl = ''; cameraPaused = false;
+  $('camera').removeAttribute('src');
+}
+function reloadPrinterCamera(reason) {
+  clearTimeout(cameraRetryTimer); cameraRetryTimer = undefined;
+  if (!printerCameraUrl) return;
+  logConnection('info', `Reloading camera (${reason}).`);
+  // A fresh query string forces a new request rather than the browser's copy of the dead stream.
+  $('camera').src = `${printerCameraUrl}${printerCameraUrl.includes('?') ? '&' : '?'}_reload=${Date.now()}`;
+}
 const mediaDevices = () => (typeof navigator !== "undefined" ? navigator.mediaDevices : undefined);
 let localStream = null, localCameraToken = 0;
 // Dual view shows the printer camera beside the local one. It only applies when the local camera is the source.
@@ -353,7 +407,7 @@ async function startLocalCamera(url) {
   const dual = dualCameraActive();
   setDualLayout(dual);
   const printerImg = $('camera');
-  if (dual && saved.printerIp) { printerImg.src = normalizeUrl(defaultPrinterCameraUrl()); printerImg.hidden = false; $('cameraEmpty').hidden = true; }
+  if (dual && saved.printerIp) { showPrinterCamera(defaultPrinterCameraUrl()); $('cameraEmpty').hidden = true; }
   else { printerImg.removeAttribute('src'); printerImg.hidden = true; }
   if (!mediaDevices()?.getUserMedia) {
     showCameraError('Local cameras need a secure page. Open the dashboard at http://localhost:8080 instead of the LAN address.', dual);
@@ -383,7 +437,7 @@ function startCamera(url) {
   if (!url) return;
   if (isLocalCamera(url)) { startLocalCamera(url); return; }
   stopLocalCamera();
-  const img = $('camera'); img.src = normalizeUrl(url); img.hidden = false; $('cameraEmpty').hidden = true;
+  showPrinterCamera(url); $('cameraEmpty').hidden = true;
 }
 async function populateCameraDevices() {
   const select = $('cameraDevice');
@@ -421,7 +475,7 @@ function updateStatus(raw) {
     // Stay silent during a print: reporting "not recording" would end the replay that
     // another browser is capturing for this printer.
     if (!(printInProgress && isLocalCamera(saved.cameraUrl))) {
-      window.printReplay.update(printInProgress, $('camera').src || normalizeUrl(saved.cameraUrl || defaultPrinterCameraUrl()), info.Filename || '', saved.printerModel, saved.printerIp);
+      window.printReplay.update(printInProgress, printerCameraUrl || normalizeUrl(saved.cameraUrl || defaultPrinterCameraUrl()), info.Filename || '', saved.printerModel, saved.printerIp);
     }
   }
   const hasActiveJob = Boolean(info.Filename) && printInProgress;
@@ -459,7 +513,8 @@ function updateStatus(raw) {
 }
 // CC1 announces its MainboardID in the topic of the frames it pushes on connect, so the
 // dashboard can read it from the printer rather than make the user go and find it.
-const SERIAL_DISCOVERY_TIMEOUT = 8000;
+// Long enough for the discovery service's retries (~6.4 s) on a slow printer.
+const SERIAL_DISCOVERY_TIMEOUT = 12000;
 function mainboardIdFrom(raw) {
   const topic = typeof raw?.Topic === 'string' ? raw.Topic.replace(/^sdcp\/[a-z]+\//i, '') : '';
   return [raw?.Data?.MainboardID, raw?.Data?.Data?.MainboardID, raw?.MainboardID, topic]
@@ -467,12 +522,18 @@ function mainboardIdFrom(raw) {
 }
 function discoverViaServer(ip, receive) {
   if (typeof fetch !== 'function' || location.protocol === 'file:') return;
+  const started = Date.now();
+  logConnection('info', `Asking the discovery service for the ID of ${ip}…`);
   fetch(`/api/discover?ip=${encodeURIComponent(ip)}`, { cache: 'no-store' })
-    .then(response => response.ok ? response.json() : null)
+    .then(async response => {
+      const data = await response.json().catch(() => null);
+      if (!response.ok) logConnection('warn', `Discovery service: ${data?.error || `HTTP ${response.status}`} (after ${Date.now() - started} ms).`);
+      return response.ok ? data : null;
+    })
     .then(data => {
       const serial = mainboardIdFrom({ MainboardID: data?.serialNumber });
-      if (serial) receive(serial);
-    }).catch(() => { });
+      if (serial) { logConnection('info', `Discovery service found ${serial} in ${Date.now() - started} ms.`); receive(serial); }
+    }).catch(error => logConnection('warn', 'Discovery service unreachable.', error?.message || ''));
 }
 function discoveryNotice() {
   return 'No printer ID arrived. ' + (location.protocol === 'file:'
@@ -499,14 +560,17 @@ function probeSerial(ip) {
   let probe;
   try { probe = new WebSocket(`ws://${ip}:3030/websocket`); } catch { return setDiscoveryPending(false); }
   serialProbe = probe;
+  logConnection('info', `Probing ${ip}:3030 for its ID…`);
   const finish = () => { if (serialProbe === probe) cancelSerialProbe(true); };
-  const failed = () => {
+  const failed = event => {
     if (serialProbe !== probe) return;
+    logConnection('warn', `No printer ID from ${ip} (${event?.type === 'error' ? 'connection error' : event?.type === 'close' ? 'connection closed' : 'timed out'}).`);
     finish();
     $('settingsNotice').hidden = false;
     $('settingsNotice').textContent = discoveryNotice();
   };
   serialProbeTimeout = setTimeout(failed, SERIAL_DISCOVERY_TIMEOUT);
+  probe.onopen = () => { if (serialProbe === probe) logConnection('info', `Probe connected to ${ip}:3030; waiting for the printer to announce its ID.`); };
   const receive = serialNumber => {
     if (serialProbe !== probe) return;
     $('serialNumber').value = serialNumber; $('settingsNotice').hidden = true;
@@ -539,19 +603,30 @@ function setDiscoveryPending(pending) {
 }
 function startSession(active, cc2) {
   setConnection('Receiving live printer status.', true);
+  logConnection('info', 'Session started; heartbeat every 15 seconds.');
   send(0, {}, active); send(1, {}, active); send(386, { Enable: 1 }, active);
   startCamera(saved.cameraUrl || `${saved.printerIp}:${cc2 ? '8080/?action=stream' : '3031/video'}`);
-  heartbeatTimer = setInterval(() => { if (socket === active && active.readyState === WebSocket.OPEN) active.send('ping'); }, 15000);
+  lastMessageAt = Date.now(); lastPingAt = 0; missedPings = 0;
+  heartbeatTimer = setInterval(() => {
+    if (socket !== active || active.readyState !== WebSocket.OPEN) return;
+    // Several unanswered heartbeats in a row means the printer is gone. Counting heartbeats rather than
+    // elapsed time keeps throttled background tabs from tripping this.
+    missedPings = lastPingAt && lastMessageAt < lastPingAt ? missedPings + 1 : 0;
+    if (missedPings) logConnection('warn', `No reply to heartbeat (${missedPings}/${MAX_MISSED_HEARTBEATS} missed); the printer may just be slow.`);
+    if (missedPings >= MAX_MISSED_HEARTBEATS) return active.onlost?.('Printer stopped responding.');
+    sendHeartbeat(active);
+  }, 15000);
 }
 function stopConnection(preserveReplay = false) {
   if (!preserveReplay && typeof window !== 'undefined') window.printReplay?.detach?.();
   resetPrintControls(false);
-  clearTimeout(reconnectTimer); clearTimeout(discoveryTimer); clearInterval(heartbeatTimer); heartbeatTimer = undefined;
-  connectionVersion++;
+  clearTimeout(reconnectTimer); clearTimeout(discoveryTimer); clearTimeout(connectTimer); clearInterval(heartbeatTimer); heartbeatTimer = undefined;
+  connectionVersion++; retrying = false;
+  if (socket) logConnection('info', 'Connection stopped.');
   if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close(); socket = undefined; }
 }
 function connect() {
-  clearTimeout(reconnectTimer);
+  clearTimeout(reconnectTimer); clearTimeout(connectTimer); retrying = false;
   // A background reconnect must not cancel the lookup running in an open Settings form.
   if (!$('settingsDialog').open) cancelSerialProbe(true);
   const cc2 = saved.printerModel === 'cc2';
@@ -564,15 +639,25 @@ function connect() {
   if (socket) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close(); }
   let active;
   let connectionError = '';
-  $('camera').removeAttribute('src'); $('camera').hidden = true; stopLocalCamera(); $('cameraEmpty').hidden = false;
+  stopPrinterCamera(); $('camera').hidden = true; stopLocalCamera(); $('cameraEmpty').hidden = false;
   $('cameraOfflineMessage').textContent = 'Connect your printer to start the live camera feed.';
   updateStatus({ Status: { CurrentStatus: 0 } });
   updateLightState(false);
-  try { active = socket = cc2 ? new CC2Connection(saved) : new WebSocket(`ws://${saved.printerIp}:3030/websocket`); } catch { return setConnection('Invalid connection settings or missing protocol library.'); }
+  logConnection('info', `Connecting to ${saved.printerIp}${cc2 ? ':9001 (MQTT)' : ':3030 (WebSocket)'}…`);
+  try { active = socket = cc2 ? new CC2Connection(saved) : new WebSocket(`ws://${saved.printerIp}:3030/websocket`); } catch (error) {
+    logConnection('error', 'Could not create connection.', error);
+    return setConnection('Invalid connection settings or missing protocol library.');
+  }
   setConnection('Connecting to printer…');
+  // An unreachable address can leave a WebSocket "connecting" for minutes; CC2 has its own timeout.
+  if (!cc2) connectTimer = setTimeout(() => {
+    if (version === connectionVersion && active.readyState !== WebSocket.OPEN) active.onlost('Printer did not respond.');
+  }, CONNECT_TIMEOUT);
   active.onopen = () => {
     if (version !== connectionVersion) return;
-    retryDelay = 1500;
+    clearTimeout(connectTimer);
+    logConnection('info', discovering ? 'Connected; waiting for the printer to identify itself.' : 'Connected.');
+    retryDelay = 1500; lastMessageAt = Date.now();
     if (discovering) {
       setDiscoveryPending(true);
       setConnection('Waiting for the printer to identify itself…');
@@ -595,13 +680,23 @@ function connect() {
     startSession(active, cc2);
   };
   active.onmessage = e => {
-    if (version !== connectionVersion || e.data === 'pong') return;
+    if (version !== connectionVersion) return;
+    // Report only the first message after each heartbeat, so this is one line per heartbeat.
+    if (lastPingAt && lastMessageAt < lastPingAt) {
+      let kind = 'message';
+      if (e.data === 'pong') kind = 'pong';
+      else try { const reply = JSON.parse(e.data); kind = reply.Status ? 'status' : reply.Data?.Cmd != null ? `reply to command ${reply.Data.Cmd}` : kind; } catch { }
+      logConnection('info', `Heartbeat answered in ${Date.now() - lastPingAt} ms (${kind}).`);
+    }
+    lastMessageAt = Date.now();
+    if (e.data === 'pong') return;
     try {
       const data = JSON.parse(e.data);
       if (discovering && !saved.serialNumber) {
         const serialNumber = mainboardIdFrom(data);
         if (serialNumber) {
           clearTimeout(discoveryTimer);
+          logConnection('info', `Printer identified itself as ${serialNumber}.`);
           saved.serialNumber = serialNumber;
           saveActiveProfile();
           updatePrinterSwitch();
@@ -618,18 +713,37 @@ function connect() {
       handlePrintResponse(data); handleDeviceResponse(data); const video = data.Data?.Data?.VideoUrl || data.Data?.VideoUrl; if (video && !saved.cameraUrl) startCamera(video); updateStatus(data);
     } catch { }
   };
-  active.onerror = event => { if (version === connectionVersion) { connectionError = cc2 ? event.message || 'CC2 connection failed.' : ''; setConnection(connectionError || 'Connection issue detected; attempting to recover…'); } };
-  active.onclose = () => {
+  active.onerror = event => { if (version === connectionVersion) {
+    logConnection('warn', 'Connection error.', event?.message || ''); connectionError = cc2 ? event.message || 'CC2 connection failed.' : ''; setConnection(connectionError || 'Connection issue detected; attempting to recover…'); } };
+  active.onlost = reason => {
     if (version !== connectionVersion) return;
-    clearTimeout(discoveryTimer);
-    clearInterval(heartbeatTimer); heartbeatTimer = undefined; socket = undefined;
+    if (reason && !connectionError) connectionError = reason;
+    // Release the printer's connection slot even if the socket never reported closing.
+    active.onopen = active.onmessage = active.onerror = active.onclose = active.onlost = null;
+    try { active.close(); } catch { }
+    clearTimeout(discoveryTimer); clearTimeout(connectTimer);
+    clearInterval(heartbeatTimer); heartbeatTimer = undefined; socket = undefined; retrying = true;
     // The last print report is now stale; stop repeating it to the replay service.
     if (typeof window !== 'undefined') window.printReplay?.suspend?.();
     const wait = retryDelay; retryDelay = Math.min(retryDelay * 2, 30000);
+    logConnection('warn', `Connection lost: ${(connectionError || 'closed').replace(/\.$/, '')}. Retrying in ${Math.ceil(wait / 1000)} seconds.`);
     setConnection(`${connectionError || 'Connection lost.'} Retrying in ${Math.ceil(wait / 1000)} seconds…`);
     if (discovering && $('settingsDialog').open) { $('settingsNotice').hidden = false; $('settingsNotice').textContent = `Could not reach ${saved.printerIp}. Check the address and that the printer is powered on.`; }
     reconnectTimer = setTimeout(connect, wait);
   };
+  active.onclose = event => {
+    if (version !== connectionVersion) return;
+    if (event?.code) logConnection('info', `Socket closed (code ${event.code}${event.reason ? `, ${event.reason}` : ''}${event.wasClean === false ? ', not clean' : ''}).`);
+    active.onlost?.();
+  };
+}
+// Retry straight away when the network returns or the tab comes back, instead of waiting out a
+// backoff of up to 30 seconds.
+function retryNow(event) {
+  if (!retrying || bothView) return;
+  logConnection('info', `Retrying now (${event?.type === 'online' ? 'network is back' : 'tab is visible again'}).`);
+  retryDelay = 1500;
+  connect();
 }
 const mobileFullscreenQuery = typeof matchMedia === 'function'
   ? matchMedia('(max-width: 720px), (max-width: 960px) and (max-height: 600px)') : null;
@@ -766,17 +880,50 @@ $('settingsForm').onsubmit = e => {
   if (!bothView) connect();
 };
 $('camera').onerror = () => {
+  if (cameraPaused) return;
   $('camera').hidden = true;
+  // Only retry while the printer itself is reachable; a reconnect restarts the camera anyway.
+  const retry = Boolean(printerCameraUrl) && socket?.readyState === WebSocket.OPEN;
+  const wait = cameraRetryDelay;
+  if (retry) {
+    clearTimeout(cameraRetryTimer);
+    cameraRetryTimer = setTimeout(() => reloadPrinterCamera('retry after error'), wait);
+    cameraRetryDelay = Math.min(cameraRetryDelay * 2, 30000);
+  }
+  if (printerCameraUrl) logConnection('warn', `Camera stream failed${retry ? `; retrying in ${Math.ceil(wait / 1000)} seconds` : ''}.`, printerCameraUrl);
   // In dual view the local camera may still be live; keep it up.
   placePip();
   if ($('cameraLocal')?.hidden === false) return;
   $('cameraEmpty').hidden = false;
-  $('cameraOfflineMessage').textContent = 'Camera stream unavailable. Check the camera URL or that the printer camera is enabled.';
+  $('cameraOfflineMessage').textContent = retry
+    ? `Camera stream dropped. Reconnecting in ${Math.ceil(wait / 1000)} seconds…`
+    : 'Camera stream unavailable. Check the camera URL or that the printer camera is enabled.';
 };
 $('camera').onload = () => {
+  if (cameraRetryDelay > 2000) logConnection('info', 'Camera stream restored.');
+  cameraRetryDelay = 2000;
   $('camera').hidden = false;
   $('cameraEmpty').hidden = true;
 };
+addEventListener('online', event => {
+  retryNow(event);
+  if (cameraRetryTimer) reloadPrinterCamera('network is back');
+});
+addEventListener('offline', () => logConnection('warn', 'Browser reports the network is offline.'));
+document.addEventListener('visibilitychange', event => {
+  clearTimeout(cameraPauseTimer);
+  if (document.visibilityState !== 'visible') {
+    cameraPauseTimer = setTimeout(pausePrinterCamera, CAMERA_PAUSE_DELAY);
+    return;
+  }
+  if (cameraPaused || cameraRetryTimer) { cameraPaused = false; reloadPrinterCamera('tab is visible again'); }
+  if (retrying) return retryNow(event);
+  // Probe a quiet link now so a dead one is noticed within a heartbeat or two.
+  if (socket?.readyState === WebSocket.OPEN && Date.now() - lastMessageAt > 20000) {
+    logConnection('info', `Tab visible; nothing heard for ${Math.round((Date.now() - lastMessageAt) / 1000)} seconds, checking the link.`);
+    sendHeartbeat(socket);
+  }
+});
 let bothViewBeforeHide = false;
 addEventListener('pagehide', () => { bothViewBeforeHide = bothView; stopConnection(true); closeBothView(true); });
 // Pages restored from the back/forward cache do not rerun scripts, so reconnect here.

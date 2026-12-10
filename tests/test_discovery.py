@@ -24,7 +24,7 @@ class DiscoveryTests(unittest.TestCase):
         probe.recv.side_effect = socket.timeout()
         with self.assertRaises(TimeoutError):
             discover('printer.local')
-        self.assertEqual(probe.send.call_count, 3)
+        self.assertEqual(probe.send.call_count, 8)
 
     @patch('discovery.socket.gethostbyname', return_value='192.168.1.2')
     @patch('discovery.socket.socket')

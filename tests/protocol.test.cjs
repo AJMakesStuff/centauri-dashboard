@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
 
 function setup(settings = {}, secureContext = true, fetch, search = '', sharedStore) {
-  const elements = new Map(), clients = [], sockets = [], timers = new Map(), stored = sharedStore || new Map();
+  const elements = new Map(), clients = [], sockets = [], timers = new Map(), intervals = [], stored = sharedStore || new Map(), session = new Map();
   let timerId = 0, time = 100000;
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
@@ -24,14 +24,15 @@ function setup(settings = {}, secureContext = true, fetch, search = '', sharedSt
     close() { this.readyState = 3; }
   }
   const context = vm.createContext({
-    console, fetch, location: { search }, URLSearchParams,
+    console: { ...console, info() { }, warn() { }, debug() { } }, fetch, location: { search }, URLSearchParams,
     matchMedia: () => ({ matches: false, addEventListener() { } }),
     crypto: secureContext ? require('node:crypto').webcrypto : {
       getRandomValues: array => require('node:crypto').webcrypto.getRandomValues(array)
     }, WebSocket: Socket,
     Date: class extends Date { static now() { return time; } },
     setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; },
-    clearTimeout(id) { timers.delete(id); }, setInterval() { return ++timerId; }, clearInterval() { },
+    clearTimeout(id) { timers.delete(id); }, setInterval(fn, ms) { intervals.push({ fn, ms, id: ++timerId }); return timerId; }, clearInterval(id) { const i = intervals.findIndex(entry => entry.id === id); if (i >= 0) intervals.splice(i, 1); },
+    sessionStorage: { getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, String(value)), removeItem: key => session.delete(key) },
     localStorage: { getItem: key => key === 'dashboard' && !stored.has(key) ? JSON.stringify(settings) : stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
     document: { body: element('body'), createElement: () => ({}), getElementById: element, querySelector: element, addEventListener() { } }, addEventListener() { },
     mqtt: {
@@ -55,7 +56,8 @@ function setup(settings = {}, secureContext = true, fetch, search = '', sharedSt
     const client = clients.at(-1); client.emit('connect');
     receive({ error: 'ok' }, client.topics[0]);
   };
-  return { element, clients, sockets, run, tick, receive, register, timers, stored: () => JSON.parse(stored.get('dashboard') || '{}') };
+  const advance = ms => { time += ms; };
+  return { element, clients, sockets, run, tick, receive, register, timers, intervals, advance, session, stored: () => JSON.parse(stored.get('dashboard') || '{}') };
 }
 const cc2 = { printerModel: 'cc2', printerIp: '192.168.1.50', serialNumber: 'SN123', accessCode: 'test-code' };
 
@@ -291,7 +293,7 @@ test('CC1 discovery gives up into settings with a notice when the printer stays 
   socket.readyState = 1; socket.onopen();
   assert.equal(socket.sent.length, 0);
   assert.equal(t.element('serialSpinner').hidden, false);
-  const discovery = [...t.timers.values()].find(timer => timer.ms === 8000);
+  const discovery = [...t.timers.values()].find(timer => timer.ms === 12000);
   assert.ok(discovery, 'a discovery timeout is scheduled');
   discovery.fn();
   assert.equal(t.element('serialSpinner').hidden, true);
@@ -516,7 +518,7 @@ test('file discovery skips the server and explains a silent WebSocket probe', ()
   const t = setup({}, true, () => { requests++; });
   t.run("location.protocol = 'file:'; probeSerial('192.168.1.2')");
   assert.equal(requests, 0);
-  [...t.timers.values()].find(timer => timer.ms === 8000).fn();
+  [...t.timers.values()].find(timer => timer.ms === 12000).fn();
   assert.equal(t.element('serialSpinner').hidden, true);
   assert.match(t.element('settingsNotice').textContent, /WebSocket announcements only/);
   assert.match(t.element('settingsNotice').textContent, /Docker/);
@@ -812,4 +814,111 @@ test('dismissing Settings stops a later detection from closing the reopened form
   t.element('settingsButton').onclick();
   socket.onmessage({ data: JSON.stringify({ MainboardID: '000000000001d354' }) });
   assert.equal(t.element('settingsDialog').open, true);
+});
+
+const cc1 = { printerModel: 'cc1', printerIp: '192.168.1.60', serialNumber: 'board' };
+function heartbeat(t) { t.advance(15000); t.intervals.find(entry => entry.ms === 15000).fn(); }
+
+test('CC1 link that stops answering heartbeats is dropped and retried', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen();
+  heartbeat(t);
+  assert.equal(socket.sent.at(-2), 'ping');
+  assert.equal(JSON.parse(socket.sent.at(-1)).Data.Cmd, 0, 'heartbeat asks for status, which an idle CC1 answers');
+  t.advance(1000); socket.onmessage({ data: JSON.stringify({ Data: { Cmd: 0, Data: { Ack: 0 } } }) });
+  heartbeat(t); heartbeat(t); heartbeat(t); heartbeat(t);
+  assert.notEqual(socket.readyState, 3, 'a slow printer gets about a minute before the link is dropped');
+  heartbeat(t);
+  assert.equal(socket.readyState, 3);
+  assert.equal(socket.onclose, null);
+  assert.match(t.element('connection').innerHTML, /stopped responding.*Retrying/);
+  assert.equal(t.intervals.length, 0);
+  [...t.timers.values()].find(timer => timer.ms === 1500).fn();
+  assert.equal(t.sockets.length, 2);
+});
+
+test('CC1 connection attempt that never opens times out and retries', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  [...t.timers.values()].find(timer => timer.ms === 12000).fn();
+  assert.equal(socket.readyState, 3);
+  assert.match(t.element('connection').innerHTML, /did not respond/);
+  assert.ok([...t.timers.values()].some(timer => timer.ms === 1500));
+});
+
+test('coming back online retries immediately instead of waiting out the backoff', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen(); socket.onclose();
+  assert.equal(t.sockets.length, 1);
+  t.run('retryNow()');
+  assert.equal(t.sockets.length, 2);
+  t.run('retryNow()');
+  assert.equal(t.sockets.length, 2, 'no duplicate connection while one is in progress');
+});
+
+test('CC2 reuses its client ID across reconnects in a tab and drops a rejected one', () => {
+  const t = setup(cc2);
+  const first = t.clients[0].options.clientId;
+  t.register(); t.clients[0].emit('close');
+  t.run('connect()');
+  assert.equal(t.clients[1].options.clientId, first);
+  t.clients[1].emit('connect');
+  t.receive({ error: 'busy' }, t.clients[1].topics[0]);
+  t.run('connect()');
+  assert.notEqual(t.clients[2].options.clientId, first);
+});
+
+test('a dropped printer camera retries with backoff and recovers', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen();
+  const camera = t.element('camera');
+  assert.equal(camera.src, 'http://192.168.1.60:3031/video');
+  camera.onerror();
+  assert.match(t.element('cameraOfflineMessage').textContent, /Reconnecting in 2 seconds/);
+  const retry = [...t.timers.values()].find(timer => timer.ms === 2000);
+  retry.fn();
+  assert.match(camera.src, /^http:\/\/192\.168\.1\.60:3031\/video\?_reload=\d+$/);
+  camera.onerror();
+  assert.ok([...t.timers.values()].some(timer => timer.ms === 4000), 'backoff doubles');
+  camera.onload();
+  assert.equal(camera.hidden, false);
+  assert.equal(t.element('cameraEmpty').hidden, true);
+});
+
+test('camera does not retry while the printer is offline', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen();
+  socket.readyState = 3; socket.onclose();
+  t.element('camera').onerror();
+  assert.match(t.element('cameraOfflineMessage').textContent, /Camera stream unavailable|Connect your printer/);
+  assert.equal([...t.timers.values()].some(timer => timer.ms === 2000), false);
+});
+
+test('a late reply after a long stall keeps the link', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen();
+  heartbeat(t); heartbeat(t); heartbeat(t);
+  t.advance(1000); socket.onmessage({ data: JSON.stringify({ Data: { Cmd: 0, Data: { Ack: 0 } } }) });
+  heartbeat(t); heartbeat(t); heartbeat(t);
+  assert.notEqual(socket.readyState, 3);
+});
+
+test('the printer camera pauses in a background tab and resumes when shown', () => {
+  const t = setup(cc1);
+  const socket = t.sockets.at(-1);
+  socket.readyState = 1; socket.onopen();
+  const camera = t.element('camera');
+  assert.equal(camera.src, 'http://192.168.1.60:3031/video');
+  camera.removeAttribute = name => { if (name === 'src') camera.src = ''; };
+  t.run('pausePrinterCamera()');
+  assert.equal(camera.src, '');
+  camera.onerror();
+  assert.equal([...t.timers.values()].some(timer => timer.ms === 2000), false, 'no retry while paused');
+  t.run('cameraPaused = false; reloadPrinterCamera("test")');
+  assert.match(camera.src, /^http:\/\/192\.168\.1\.60:3031\/video\?_reload=\d+$/);
 });
