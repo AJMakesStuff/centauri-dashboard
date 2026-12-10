@@ -152,6 +152,11 @@ h1 {
     font-size: .88rem;
 }
 
+/* The indent matches the title's accent square, which fullscreen hides. */
+.shell:fullscreen .sub {
+    margin-left: 0;
+}
+
 .button-group {
     display: flex;
     gap: 8px;
@@ -2399,10 +2404,22 @@ button.primary:hover {
     align-items: start;
 }
 
-.job-details { grid-area: job; }
-.temperatures { grid-area: temps; }
-.fans { grid-area: fans; }
-.job-controls { grid-area: controls; align-self: end; }
+.job-details {
+    grid-area: job;
+}
+
+.temperatures {
+    grid-area: temps;
+}
+
+.fans {
+    grid-area: fans;
+}
+
+.job-controls {
+    grid-area: controls;
+    align-self: end;
+}
 
 .job-controls .print-controls {
     width: 100%;
@@ -2520,6 +2537,7 @@ button.primary:hover {
 
 /* Narrow column: one tinted body under the job header */
 @media (min-width: 1000px) {
+
     .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .fans,
     .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .job-controls {
         padding: 0 22px 22px;
