@@ -74,6 +74,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path == '/api/replay/download':
+            try:
+                length, chunks = replay.export_avi(parse_qs(url.query).get('id', [''])[0])
+            except KeyError:
+                self.send_error(404)
+                return
+            except ValueError as error:
+                self.reply(json.dumps({'error': str(error)}).encode(), 'application/json', 409)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'video/x-msvideo')
+            self.send_header('Content-Disposition', 'attachment; filename="print-replay.avi"')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', str(length))
+            self.end_headers()
+            try:
+                for chunk in chunks:
+                    self.wfile.write(chunk)
+            except (ValueError, OSError):
+                # Replay deleted or client left mid-download; the length is now wrong, so drop the connection.
+                self.close_connection = True
+            return
         if url.path in ('/api/replay/frame', '/api/replay/time'):
             query = parse_qs(url.query)
             try:

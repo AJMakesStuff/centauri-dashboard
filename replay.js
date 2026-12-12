@@ -27,6 +27,7 @@
   const play = document.getElementById('replayPlay');
   const live = document.getElementById('replayLive');
   const deleteButton = document.getElementById('replayDelete');
+  const downloadButton = document.getElementById('replayDownload');
   const fullscreenButton = document.getElementById('fullscreenReplayButton');
   const fullscreenClose = document.getElementById('fullscreenReplayClose');
   const buttonIcons = {
@@ -124,6 +125,7 @@
       if (!frames) closeFullscreenReplay();
       panel.hidden = !active && !frames;
       deleteButton.hidden = active || !frames;
+      downloadButton.hidden = deleteButton.hidden;
       deleteButton.disabled = false;
       if (!frames) { ++timeRequest; image.hidden = slider.hidden = live.hidden = timeDisplay.hidden = true; stop(); image.removeAttribute('src'); }
       totalSeconds = data.seconds || 0;
@@ -153,16 +155,21 @@
       if (hasStatus && active === isActive && !changed) return;
       hasStatus = true;
       active = isActive; revision++;
-      if (active) deleteButton.hidden = true;
+      if (active) deleteButton.hidden = downloadButton.hidden = true;
       panel.hidden = !active && !frames;
       recordingIndicator.hidden = true;
       if (starting || replaced) { closeFullscreenReplay(); fullscreenButton.hidden = fullscreenButton.disabled = true; image.hidden = slider.hidden = live.hidden = timeDisplay.hidden = true; stop(); image.removeAttribute('src'); frames = 0; slider.value = 0; slider.disabled = play.disabled = true; }
       sync();
     }
   };
+  downloadButton.onclick = () => {
+    if (active || !frames) return;
+    // The server sends Content-Disposition: attachment, so the page stays put.
+    location.href = `/api/replay/download?id=${token}`;
+  };
   deleteButton.onclick = () => {
     if (active || !frames) return;
-    deletePending = true; deleteButton.disabled = true; ++revision; ++timeRequest;
+    deletePending = true; deleteButton.disabled = true; downloadButton.hidden = true; ++revision; ++timeRequest;
     image.hidden = slider.hidden = live.hidden = timeDisplay.hidden = true;
     stop(); image.removeAttribute('src'); recordingIndicator.hidden = true;
     sync();

@@ -3,6 +3,7 @@ import http.client
 import hashlib
 import ipaddress
 import socket
+import struct
 import tempfile
 import threading
 import time
@@ -85,9 +86,12 @@ class Recording:
 
     def frame(self, index):
         with self.guard:
-            offset, size, _ = self.frames[index]
-            self.file.seek(offset)
-            return self.file.read(size)
+            return self.frame_at(self.frames[index])
+
+    def frame_at(self, entry):
+        with self.guard:
+            self.file.seek(entry[0])
+            return self.file.read(entry[1])
 
     def capture(self, capture_stop):
         while not capture_stop.is_set():
@@ -205,6 +209,67 @@ def update(token, url, active, job='', delete=False, printer=''):
                     recording.error = 'Too many local replay sessions are recording.'
             return {'id': token, 'frames': len(recording.frames), 'seconds': recording.frames[-1][2] if recording.frames else 0,
                     'error': recording.error, 'recording': active and not recording.closed}
+
+
+def jpeg_size(frame):
+    """Read (width, height) from a JPEG's start-of-frame marker."""
+    i = 2
+    while i + 9 < len(frame):
+        if frame[i] != 0xFF:
+            i += 1
+            continue
+        marker = frame[i + 1]
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7 or marker == 0xFF:
+            i += 1 if marker == 0xFF else 2
+            continue
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(frame[i + 7:i + 9], 'big'), int.from_bytes(frame[i + 5:i + 7], 'big')
+        i += 2 + int.from_bytes(frame[i + 2:i + 4], 'big')
+    return 640, 480
+
+
+def export_avi(token):
+    """Return (length, chunks) for a finished recording as an MJPEG AVI, or raise."""
+    with lock:
+        recording = sessions[token]
+        if not recording.completed:
+            raise ValueError('Replay is still recording')
+        with recording.guard:
+            frames = list(recording.frames)
+    if not frames:
+        raise ValueError('Replay is empty')
+    width, height = jpeg_size(recording.frame_at(frames[0]))
+    count = len(frames)
+    pad = lambda n: n + (n & 1)
+    movi = 4 + sum(8 + pad(size) for _, size, _ in frames)
+    hdrl = 192
+    riff = 4 + (8 + hdrl) + (8 + movi) + (8 + 16 * count)
+    biggest = max(size for _, size, _ in frames)
+    le = lambda fmt, *values: struct.pack('<' + fmt, *values)
+    header = b''.join([
+        b'RIFF', le('I', riff), b'AVI ',
+        b'LIST', le('I', hdrl), b'hdrl',
+        b'avih', le('I', 56), le('14I', 1000000 // REPLAY_FPS, biggest * REPLAY_FPS, 0, 0x10, count, 0, 1,
+                                  biggest, width, height, 0, 0, 0, 0),
+        b'LIST', le('I', 116), b'strl',
+        b'strh', le('I', 56), b'vidsMJPG', le('IHHIIIIIIiIhhhh', 0, 0, 0, 0, 1, REPLAY_FPS, 0, count, biggest, -1, 0,
+                                                0, 0, width, height),
+        b'strf', le('I', 40), le('IiiHH', 40, width, height, 1, 24), b'MJPG', le('5I', width * height * 3, 0, 0, 0, 0),
+        b'LIST', le('I', movi), b'movi',
+    ])
+    index = bytearray(b'idx1' + le('I', 16 * count))
+    offset = 4
+    for _, size, _ in frames:
+        index += b'00dc' + le('III', 0x10, offset, size)
+        offset += 8 + pad(size)
+
+    def chunks():
+        yield header
+        for entry in frames:
+            data = recording.frame_at(entry)
+            yield b'00dc' + le('I', len(data)) + data + (b'\0' if len(data) & 1 else b'')
+        yield bytes(index)
+    return 8 + riff, chunks()
 
 
 def expire_captures():
