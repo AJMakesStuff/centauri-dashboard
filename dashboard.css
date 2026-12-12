@@ -2604,6 +2604,63 @@ button.primary:hover {
     }
 }
 
+/* Outside fullscreen the print controls sit on the camera, so the job panel's slot for them collapses. */
+.shell:not(:fullscreen) .job-controls {
+    display: contents;
+}
+
+/* Dim glass, like the connection badge, so the controls stay out of the way of the picture. */
+.camera .print-controls {
+    position: absolute;
+    z-index: 4;
+    right: 14px;
+    bottom: 14px;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid #ffffff1f;
+    border-radius: 999px;
+    background: #0b101766;
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    opacity: .75;
+    transition: opacity .2s;
+}
+
+.camera .print-controls:hover,
+.camera .print-controls:focus-within {
+    opacity: 1;
+}
+
+.camera .print-controls button {
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    color: #fff;
+}
+
+.camera .print-controls button:disabled {
+    background: none;
+}
+
+.camera .print-controls button:not(:disabled):hover {
+    background: #ffffff26;
+    box-shadow: none;
+}
+
+@media (min-width: 1000px) {
+    .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .fans {
+        padding-bottom: 22px;
+    }
+}
+
 /* Fullscreen keeps the card read-only: job, current temperatures and print controls. */
 .shell:fullscreen .overlay .fans,
 .shell:fullscreen .overlay .target-control {

@@ -844,6 +844,9 @@ document.addEventListener('fullscreenchange', () => {
   $('fullscreenButton').textContent = fullscreen ? '⛶' : '⛶';
   if (fullscreen && !bothView) $('printerSwitch').before($('lightToggle'));
   else $('camera').after($('lightToggle'));
+  // Print controls sit on the camera, except in fullscreen where they join the job panel.
+  if (fullscreen) $('printControlStatus').before($('printControls'));
+  else $('liveBadge').before($('printControls'));
 });
 // Dismissing the form also cancels the pending auto-close, so a later detection cannot shut a reopened one.
 $('settingsDialog').addEventListener('close', () => { settingsPendingClose = false; cancelSerialProbe(true); });

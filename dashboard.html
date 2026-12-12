@@ -52,6 +52,23 @@
         </svg></button>
       <button class="light-toggle" id="lightToggle" type="button" aria-label="Toggle chamber light" aria-pressed="false"
         title="Toggle chamber light" disabled>💡</button>
+      <div id="printControls" class="print-controls" role="group" aria-label="Print controls">
+        <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
+          aria-label="Stop the current print" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="3" y="3" width="10" height="10" />
+          </svg></button>
+        <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
+          aria-label="Resume the paused print" disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M4 2 L14 8 L4 14 Z" />
+          </svg></button>
+        <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
+          disabled>
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
+          </svg></button>
+      </div>
       <div class="live" id="liveBadge">
         <span class="dot"></span><span id="liveText">OFFLINE</span>
         <span id="replayRecording" class="replay-recording" title="Recording replay locally" hidden><span
@@ -145,23 +162,6 @@
         <section class="job-controls" aria-label="Print controls">
           <button id="fullscreenReplayButton" class="fullscreen-replay-button" type="button" aria-controls="replayPanel"
             aria-expanded="false" disabled hidden>View Replay</button>
-          <div class="print-controls" role="group" aria-label="Print controls">
-            <button id="stopPrint" class="stop-print" type="button" title="Stop the current print"
-              aria-label="Stop the current print" disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="3" y="3" width="10" height="10" />
-              </svg></button>
-            <button id="resumePrint" class="resume-print" type="button" title="Resume the paused print"
-              aria-label="Resume the paused print" disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M4 2 L14 8 L4 14 Z" />
-              </svg></button>
-            <button id="pausePrint" type="button" title="Pause the current print" aria-label="Pause the current print"
-              disabled>
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M3 2 H6 V14 H3 Z M10 2 H13 V14 H10 Z" />
-              </svg></button>
-          </div>
           <p id="printControlStatus" class="print-control-status" role="status" aria-live="polite"></p>
         </section>
       </div>

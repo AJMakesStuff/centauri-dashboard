@@ -4,6 +4,7 @@ Notable changes to the Centauri Carbon Dashboard are recorded here.
 
 ## Miscellaneous Changes
 
+- Moved the Stop, Resume and Pause buttons from the current job panel to the bottom corner of the camera feed outside fullscreen
 - Paused the printer camera in background tabs so it doesn't compete with status updates on a weak Wi-Fi link, and gave a slow printer about a minute to answer before reconnecting
 - Fixed serial number discovery failing on printers with a weak Wi-Fi link: the discovery service now keeps asking for about 6 seconds instead of 2
 - Fixed the printer camera feed staying dark after a dropout: it now retries automatically with backoff while the printer is connected, and restarts when the network or tab comes back
