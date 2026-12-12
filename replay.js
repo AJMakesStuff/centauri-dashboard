@@ -36,6 +36,7 @@
     pause: '<path d="M8 5v14M16 5v14"/>',
     live: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/><circle cx="12" cy="10.5" r="2"/>',
     delete: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+    download: '<path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>'
   };
   const setButtonIcon = (button, icon, label) => {
@@ -47,6 +48,7 @@
   };
   setButtonIcon(play, 'view', 'View replay');
   setButtonIcon(live, 'live', 'Back to live');
+  setButtonIcon(downloadButton, 'download', 'Download replay');
   setButtonIcon(deleteButton, 'delete', 'Delete replay');
   setButtonIcon(fullscreenButton, 'view', 'View replay');
   setButtonIcon(fullscreenClose, 'close', 'Close replay panel');
