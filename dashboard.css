@@ -2655,6 +2655,39 @@ button.primary:hover {
     box-shadow: none;
 }
 
+/* The chamber light takes the opposite corner in the same dim glass. */
+.shell:not(:fullscreen) .camera .light-toggle {
+    top: auto;
+    right: auto;
+    bottom: 14px;
+    left: 14px;
+    width: 44px;
+    height: 44px;
+    border: 1px solid #ffffff1f;
+    border-radius: 999px;
+    background: #0b101766;
+    box-shadow: none;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: #fff;
+    filter: grayscale(1);
+    opacity: .75;
+}
+
+.shell:not(:fullscreen) .camera .light-toggle:disabled {
+    opacity: .45;
+}
+
+.shell:not(:fullscreen) .camera .light-toggle:not(:disabled):is(:hover, :focus-visible) {
+    opacity: 1;
+}
+
+/* A lit chamber light keeps its colour, so the state is readable at a glance. */
+.shell:not(:fullscreen) .camera .light-toggle[aria-pressed="true"] {
+    border-color: #ffe08266;
+    filter: none;
+}
+
 @media (min-width: 1000px) {
     .shell:not(:fullscreen) .col:not(:has(> .camera)) .overlay .fans {
         padding-bottom: 22px;
